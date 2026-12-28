@@ -1,0 +1,10 @@
+# Local build output
+/build/
+/out/
+/cmake-build-*/
+CMakeUserPresets.json
+
+# Visual Studio
+.vs/
+*.suo
+*.user
