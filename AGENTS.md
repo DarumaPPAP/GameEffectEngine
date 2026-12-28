@@ -23,7 +23,7 @@ Windows向けの独立したエフェクト制作Editorを先に完成させる�
 ## 実装で守る境界
 
 - Windows製品はVisual Studio 2026とMSBuildで直接管理する。M1aでは .slnx、.vcxproj、Directory.Build.props を使う。独立版CMakeの導入や製品用CMakeLists.txtの生成は行わない。既存の技術試作は別扱いとする。
-- Source/ と Tests/ の新規C++は[本製品版のEpic規約](docs/development/cpp.md)に従う。識別子・コードコメントは米国英語、開発文書・報告は日本語とする。既存試作の書式を製品に持ち込まない。
+- Source/ と Tests/ の新規C++は[本製品版のEpic規約](docs/development/cpp.md)に従う。識別子は米国英語、コードコメント・開発文書・報告は日本語とする。既存試作の書式を製品に持ち込まない。
 - C++23を使用する。編集・保存・CPU評価をGUI、GPU、AIサービス、ゲームエンジンのない環境で試験できるようにする。
 - 手動操作とAI提案の検証・確定経路を共有する。未採用の提案やドラッグ中の仮値を保存しない。製品のAIに対する権限と開発作業の権限を混同しない。
 - 技術試作は validation/ 配下に隔離する。[GUIと描画基盤の試作](validation/editor-stack/README.md)を製品から参照せず、試作の成功をライブラリの正式採用や実機描画の証拠にしない。
