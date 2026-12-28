@@ -6,7 +6,11 @@
 
 **現在は設計段階です。** 最初の開発対象は Windows 向けの **GameEffectEngine Editor** です。実行ファイルはまだありません。
 
-[仕様書・設計書 Index](docs/README.md) · [Editorの初期仕様と完成条件](docs/editor.md)
+[仕様書・設計書 Index](docs/README.md) · [Editorの初版仕様と完成条件](docs/editor.md) · [画面設計](docs/design/editor-ui/workspace.md) · [表現範囲と8つの作例](docs/spec/effects/scope.md)
+
+![GameEffectEngine Editorの標準画面。中央に魔法陣、下部に7層のタイムライン、右に選択中の粒子の設定とAI提案](docs/design/editor-ui/workspace.svg)
+
+*Webモックアップを基にした配置図。レイヤーとタイムラインを中心に制作し、必要に応じてカーブやノードの概要を開きます。*
 
 ## 最初に目指す制作体験
 

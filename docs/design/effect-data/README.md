@@ -1,6 +1,6 @@
 # エフェクトのデータ構造｜設計書 Index
 
-[総合Index](../../README.md) · [初期仕様案](../../editor.md) · [この分野の仕様書](../../spec/effect-data/README.md)
+[総合Index](../../README.md) · [初版仕様](../../editor.md) · [この分野の仕様書](../../spec/effect-data/README.md)
 
 ## このフォルダで扱う内容
 
@@ -8,4 +8,4 @@
 
 ## 文書一覧
 
-この分野の個別設計書はまだありません。
+- [作品の識別と参照解決の設計案](references.md)

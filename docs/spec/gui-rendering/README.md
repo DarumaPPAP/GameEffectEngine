@@ -1,6 +1,6 @@
 # GUIとレンダリングの技術選定｜仕様書 Index
 
-[総合Index](../../README.md) · [初期仕様案](../../editor.md) · [この分野の設計書](../../design/gui-rendering/README.md)
+[総合Index](../../README.md) · [初版仕様](../../editor.md) · [この分野の設計書](../../design/gui-rendering/README.md)
 
 ## このフォルダで扱う内容
 
@@ -8,4 +8,4 @@
 
 ## 文書一覧
 
-この分野の個別仕様書はまだありません。
+- [制作環境とプレビューの確認条件](preview.md)

@@ -1,6 +1,6 @@
 # Editorの操作と画面構成｜仕様書 Index
 
-[総合Index](../../README.md) · [初期仕様案](../../editor.md) · [この分野の設計書](../../design/editor-ui/README.md)
+[総合Index](../../README.md) · [初版仕様](../../editor.md) · [この分野の設計書](../../design/editor-ui/README.md)
 
 ## このフォルダで扱う内容
 
@@ -8,4 +8,4 @@
 
 ## 文書一覧
 
-この分野の個別仕様書はまだありません。
+- [レイヤー編集と画面の連動](editing.md)
