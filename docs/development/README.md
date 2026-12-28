@@ -10,9 +10,9 @@
 | [ソースの配置と依存規則](architecture.md) | 変更を置く場所、状態の所有者、データ指向の適用箇所 |
 | [ビルド・試験・レビュー](verification.md) | Windowsの再現手順、変更別の試験、PRの確認項目 |
 
-## 命名規約の参照元
+## C++規約の参照元と適用範囲
 
-新規C++にはEpic公式の[Epic C++ Coding Standard](https://dev.epicgames.com/documentation/en-us/unreal-engine/epic-cplusplus-coding-standard-for-unreal-engine)のNaming Conventions、Namespaces、Physical Dependenciesに沿った命名を採用する。UnityKB由来の変数規則に優先する。UE固有の名前空間・マクロ接頭辞はGEEに置き換える。フォルダのPascalCase、SourceとTests、拡張子 .h と .cpp はEpicの用例を基に本製品で統一する。ビルド方式やライブラリ、既存試作の名前は変更しない。
+新規C++にはEpic公式の[Epic C++ Coding Standard](https://dev.epicgames.com/documentation/en-us/unreal-engine/epic-cplusplus-coding-standard-for-unreal-engine)を基準に、命名、書式、コメント、クラス構成、型、APIとヘッダー依存の規則を適用する。具体的な判定には[本製品の規約](cpp.md)を使う。UE固有の名前空間・マクロ接頭辞はGEEに置き換える。フォルダのPascalCase、SourceとTests、拡張子 .h と .cpp はEpicの用例を基に本製品で統一する。独立EditorのためC++23、標準ライブラリ、MSBuildを維持する。UE固有のコンテナ、リフレクション、ビルドツール、Epicの著作権表記は導入しない。
 
 ## 最初の製品実装 M1a
 
