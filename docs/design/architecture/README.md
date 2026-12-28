@@ -9,3 +9,4 @@
 ## 文書一覧
 
 - [状態の所有とゲーム連携の比較案](boundaries.md)
+- [GUIから独立した編集処理](editor-application.md)

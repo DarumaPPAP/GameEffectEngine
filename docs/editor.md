@@ -43,10 +43,18 @@ After Effectsに寄せた[標準画面](design/editor-ui/workspace.md)を共通�
 
 Windows上で、ゲームエンジンのSDKやプロジェクトを用意せずに上記の操作と[8つの作例別の条件](spec/effects/scope.md)を満たすこと。AI未接続でも手動編集、プレビュー、保存と再編集が成立すること。AI接続時には、新規生成と選択範囲の修正を個別に確認する。
 
+[GUIを交換できる条件](spec/architecture/independence.md)と[描画API別の確認表](spec/gui-rendering/preview.md)も満たすこと。独自GUIへの全面移行やゲームエンジンへの組み込みは初版の完成条件に含めない。
+
 保存後の再現性は[作品データの仕様](spec/effect-data/document.md)、AIの競合と履歴は[生成・部分編集の仕様](spec/ai-editing/proposals.md)で判定する。Webモックアップでの操作確認とWindows版の合否は別々に記録する。
 
-## 後続の技術判断
+## 技術方針と未決定事項
 
-C++を主要言語の候補とする。GUI、描画API、保存形式、AI接続方式は未決定。まず1つのレイヤーを表示し、数値を変更して保存・再読込できる小さな試作で技術候補を評価する。
+| 項目 | 初版の方針 | 試作で判断すること |
+| --- | --- | --- |
+| GUI | 既存ライブラリを使い、独自UIへ段階的に移行できるようにする | Qt 6 WidgetsとDear ImGuiの比較、独自部品との共存 |
+| 編集 | GUIなしで動く[共通の編集処理](design/architecture/editor-application.md)を手動操作とAIが使う | 1レイヤーの編集・保存・再読込、GUIを取り外した試験 |
+| プレビュー | WindowsでDirect3D 11、Direct3D 12、Vulkanのすべてに対応する | RHIの実装、既定API、選択の反映時期、各APIでの表示差 |
+
+主要言語はC++を第一候補とする。ライブラリ、保存形式、AI接続方式は未決定。具体的な候補は[GUIと描画技術の選定案](design/gui-rendering/evaluation.md)にまとめる。
 
 ゲームへの組み込みでは、Editor完成後にUnity 6・URP・Windowsで[両方式を比較](design/architecture/boundaries.md)する。UnityのParticle System（Shuriken）は使用しない。専用ランタイムとVFX Graphへの変換を比較する際も、デザイナーがUnity側で手直しせずに反映できることを条件にする。

@@ -11,6 +11,13 @@
 | 設計案・選定案 | 目標を満たす方法の候補。採用前に試作で確認する |
 | 後続 | Editor完成後に比較するゲーム連携や、初版の対象外となる表現 |
 
+## GUIと描画の設計を読む順序
+
+1. [GUIから独立した編集処理](design/architecture/editor-application.md)で、手動操作とAIの共通部分、画面を使わない試験を確認する。
+2. [標準画面と移行手順](design/editor-ui/workspace.md)で、既存の部品から独自UIへ置き換える範囲を確認する。
+3. [3つの描画APIとプレビューの接続](design/gui-rendering/backends.md)で、表示先やGPU資源の寿命と作品データの関係を確認する。
+4. [技術選定案](design/gui-rendering/evaluation.md)と[API別の確認表](spec/gui-rendering/preview.md)で、試作と初版の合格条件を区別する。
+
 ## 分野別Index
 
 | 分野 | 主な内容 | 仕様書 | 設計書 |
@@ -19,8 +26,8 @@
 | Editorの操作と画面構成 | レイヤー、タイムライン、カーブ、2D・3D表示、ノード概要 | [仕様](spec/editor-ui/README.md) | [設計](design/editor-ui/README.md) |
 | エフェクトのデータ構造 | 作品を保存し、別の作業環境でも編集を続けるための条件 | [仕様](spec/effect-data/README.md) | [設計](design/effect-data/README.md) |
 | AIによる生成と編集 | AIに許可する操作と提案の扱い | [仕様](spec/ai-editing/README.md) | [設計](design/ai-editing/README.md) |
-| GUIとレンダリングの技術選定 | 制作環境とプレビューに必要な技術要件、候補の比較 | [仕様](spec/gui-rendering/README.md) | [設計](design/gui-rendering/README.md) |
-| ソフトウェアアーキテクチャ | Editor全体の独立性と機能間の責務 | [仕様](spec/architecture/README.md) | [設計](design/architecture/README.md) |
+| GUIとレンダリングの技術選定 | GUI候補の比較、3つの描画API、作例別の確認表 | [仕様](spec/gui-rendering/README.md) | [設計](design/gui-rendering/README.md) |
+| ソフトウェアアーキテクチャ | 状態の所有者、共通の編集処理、GUIなしの検証 | [仕様](spec/architecture/README.md) | [設計](design/architecture/README.md) |
 
 ## 文書の置き方
 

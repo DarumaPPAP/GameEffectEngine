@@ -21,6 +21,12 @@
 
 この一連の作業を、ゲームエンジンをインストールしていないPCでも完結できることが目標です。
 
+## Editorの設計方針
+
+初版では既存のGUIライブラリを使い、タイムラインなどを後から独自UIに置き換えられるようにします。[手動操作とAIで共有する編集処理](docs/design/architecture/editor-application.md)は、画面を開かずに検証できる構成を目指します。
+
+Windows版のプレビューは[Direct3D 11・Direct3D 12・Vulkan](docs/design/gui-rendering/backends.md)を対象とします。3種類とも実装・実機検証はこれからです。
+
 ## 開発の順序
 
 | 段階 | 目標 |
