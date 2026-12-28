@@ -6,7 +6,17 @@
 
 初版では既存GUIライブラリを使い、WindowsのプレビューでDirect3D 11・Direct3D 12・Vulkanをすべて扱う。比較するのはGUIと、3つのAPIの違いを吸収する描画基盤（RHI）の実装方法。以下は試作候補で、採用結果や計測値はまだない。
 
-最初の試作案は **C++20、Qt 6 Widgets、DiligentCore**。ビルドにはCMakeとMSVC 2022を候補とする。ウィンドウと入力の実装量を抑えつつ、Qtを外しても同じエフェクトを描けるかを確かめる。Webモックアップは配置と操作の参照に使う。
+## Windowsの開発基準
+
+GameEffectEngine本体は **C++23** で開発する。Visual Studio 2026、MSVC v145（Build Tools 14.52以降）、CMakeを使う。新規開発で古いコンパイラに合わせる制約がなく、[MSVC 14.52で正式対応した言語モード](https://learn.microsoft.com/en-us/cpp/overview/what-s-new-for-msvc?view=msvc-180)を固定できるため。読込や検証の失敗理由を返す場面では `std::expected` を活用できる。
+
+- 本体の各ターゲットに `CXX_STANDARD 23`、`CXX_STANDARD_REQUIRED ON`、`CXX_EXTENSIONS OFF` を設定する。外部ライブラリのビルド設定は一括で上書きしない。
+- 最初の試作でDebugとReleaseの実際のコンパイル行を調べ、`/std:c++23` が有効か確認する。CMakeのバージョンとツールセットを記録し、旧規格への降格や `/std:c++latest` への置き換えを見逃さない。
+- GUIなしの編集テストと、GUI・描画基盤をリンクした試作を別々にビルドする。QtとDiligentCoreを組み合わせた動作は未検証。
+
+## 試作候補
+
+最初に **Qt 6.12 WidgetsとDiligentCore** を試す。[Qt 6.12のWindows対応表](https://doc.qt.io/qt-6.12/windows.html)ではx64でMSVC 2026が対象に含まれる。ウィンドウと入力の実装量を抑えつつ、Qtを外しても同じエフェクトを描けるかを確かめる。Webモックアップは配置と操作の参照に使う。
 
 ## GUIの比較
 

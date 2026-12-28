@@ -55,6 +55,6 @@ Windows上で、ゲームエンジンのSDKやプロジェクトを用意せず�
 | 編集 | GUIなしで動く[共通の編集処理](design/architecture/editor-application.md)を手動操作とAIが使う | 1レイヤーの編集・保存・再読込、GUIを取り外した試験 |
 | プレビュー | WindowsでDirect3D 11、Direct3D 12、Vulkanのすべてに対応する | RHIの実装、既定API、選択の反映時期、各APIでの表示差 |
 
-主要言語はC++を第一候補とする。ライブラリ、保存形式、AI接続方式は未決定。具体的な候補は[GUIと描画技術の選定案](design/gui-rendering/evaluation.md)にまとめる。
+GameEffectEngine本体の言語規格は**C++23**とする。Windowsの開発基準はVisual Studio 2026、MSVC v145（14.52以降）、CMakeとする。ライブラリ、保存形式、AI接続方式は未決定。具体的な候補は[GUIと描画技術の選定案](design/gui-rendering/evaluation.md)にまとめる。
 
 ゲームへの組み込みでは、Editor完成後にUnity 6・URP・Windowsで[両方式を比較](design/architecture/boundaries.md)する。UnityのParticle System（Shuriken）は使用しない。専用ランタイムとVFX Graphへの変換を比較する際も、デザイナーがUnity側で手直しせずに反映できることを条件にする。
