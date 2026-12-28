@@ -1,0 +1,60 @@
+name: Editor stack probes
+on:
+  pull_request:
+    paths:
+      - "validation/editor-stack/**"
+      - ".github/workflows/editor-stack.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-2025
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        probe: [GUI, RHI]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        if: matrix.probe == 'GUI'
+        with:
+          repository: ocornut/imgui
+          ref: 144727fad6ded3055d388dadc4072c9c25ee1891
+          path: validation/editor-stack/deps/imgui
+          persist-credentials: false
+      - uses: jurplel/install-qt-action@b344308e4483fc892e0d27b3cd1b173ebdd95f06
+        if: matrix.probe == 'GUI'
+        with:
+          version: '6.12.0'
+          arch: win64_msvc2022_64
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        if: matrix.probe == 'RHI'
+        with:
+          repository: DiligentGraphics/DiligentCore
+          ref: 1c36f1a32231c13ca4020b4caff2d7188c5813bc
+          path: validation/editor-stack/deps/DiligentCore
+          submodules: recursive
+          persist-credentials: false
+      - name: Configure MSVC
+        run: |
+          cmake --version
+          cmake -S validation/editor-stack -B build -G "Visual Studio 18 2026" -A x64 -T v145 -DPROBE_${{ matrix.probe }}=ON
+      - name: Verify both configurations
+        shell: pwsh
+        run: |
+          foreach ($cfg in 'Debug','Release') {
+            cmake --build build --config $cfg --parallel 3 --verbose *> build-$cfg.log
+            if ($LASTEXITCODE) { Get-Content build-$cfg.log -Tail 100; exit 1 }
+            $lines = Select-String -Path build-$cfg.log -Pattern 'cl\.exe.*(headless|qt_probe|imgui_probe|rhi_probe)\.cpp' | ForEach-Object Line
+            foreach ($line in $lines) {
+              if ($line -notmatch '[-/]std:c\+\+23\b' -or $line -match '[-/]std:c\+\+(latest|23preview)') { throw $line }
+              Write-Output $line
+            }
+            if (!$lines) { throw "No compiler command detected in $cfg" }
+            ctest --test-dir build -C $cfg --output-on-failure
+            if ($LASTEXITCODE) { exit 1 }
+          }
