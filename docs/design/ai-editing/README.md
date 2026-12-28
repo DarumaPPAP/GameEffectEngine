@@ -8,4 +8,5 @@
 
 ## 文書一覧
 
+- [操作API設計案](api.md) · [提案スキーマ](proposal.schema.json) · [操作例](halve.json)
 - [提案の検証と履歴の設計案](validation.md)
