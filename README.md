@@ -6,7 +6,7 @@
 
 **現在は設計段階です。** 最初の開発対象は Windows 向けの **GameEffectEngine Editor** です。実行ファイルはまだありません。
 
-[Editorの初期仕様と完成条件](docs/editor.md)
+[仕様書・設計書 Index](docs/README.md) · [Editorの初期仕様と完成条件](docs/editor.md)
 
 ## 最初に目指す制作体験
 
