@@ -1,6 +1,6 @@
 # Editorの操作と画面構成｜設計書 Index
 
-[総合Index](../../README.md) · [初期仕様案](../../editor.md) · [この分野の仕様書](../../spec/editor-ui/README.md)
+[総合Index](../../README.md) · [初版仕様](../../editor.md) · [この分野の仕様書](../../spec/editor-ui/README.md)
 
 ## このフォルダで扱う内容
 
@@ -8,4 +8,4 @@
 
 ## 文書一覧
 
-この分野の個別設計書はまだありません。
+- [標準画面と魔法陣の操作例](workspace.md)

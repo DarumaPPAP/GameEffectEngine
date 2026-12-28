@@ -1,6 +1,6 @@
 # ソフトウェアアーキテクチャ｜仕様書 Index
 
-[総合Index](../../README.md) · [初期仕様案](../../editor.md) · [この分野の設計書](../../design/architecture/README.md)
+[総合Index](../../README.md) · [初版仕様](../../editor.md) · [この分野の設計書](../../design/architecture/README.md)
 
 ## このフォルダで扱う内容
 
@@ -8,4 +8,4 @@
 
 ## 文書一覧
 
-この分野の個別仕様書はまだありません。
+- [独立Editorの責務と連携条件](independence.md)
