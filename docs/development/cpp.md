@@ -6,25 +6,29 @@
 
 ## 読みやすさと命名
 
+新規の製品・テストのC++識別子は原則PascalCase。単語間にアンダースコアを入れない。アクセス指定やstaticの有無で変数名の規則を変えない。
+
 | 対象 | 規則 | 例 |
 | --- | --- | --- |
-| ファイル | 小文字の単語をアンダースコアで区切る。宣言は .hpp、実装は .cpp | effect_document.hpp |
-| 型・列挙値 | PascalCase。所有するデータや責務で命名する | EffectDocument、LayerId、MissingAsset |
-| 関数・メソッド | PascalCase。動詞と必要な対象で表し、アンダースコアを使わない | ResolveReferences、SaveDocument、IsLocked |
-| 公開データメンバー | PascalCase。structの公開フィールドも含む | `Id`、`DurationSeconds` |
-| 非公開のインスタンスメンバー | private・protectedは先頭にアンダースコアを1個付け、次は英小文字 | `_layerCount`、`_isLocked` |
-| 非公開の静的データメンバー | s_に続けてcamelCase | `s_nextSessionId` |
-| 引数・ローカル変数 | camelCase。読取専用の引数やconstのローカル値も同じ | layerId、durationSeconds、hasChanges |
-| 名前付き定数 | SCREAMING_SNAKE_CASE。固定した意味を持つconstexpr定数はスコープやアクセス指定にかかわらずこの規則を優先 | `FORMAT_VERSION`、`MAX_LAYER_COUNT`（仕様上の上限がある場合だけ） |
-| 名前空間 | 製品は gee を起点とし、区別が必要な責務だけを分ける | gee、gee::rendering |
+| 一般クラス・構造体 | Fから始める | FEffectDocument、FLayerId |
+| 列挙型・列挙値 | 型はE、値は接頭辞なし | EBlendMode::Additive |
+| 抽象インターフェース | I | IDocumentReader |
+| クラステンプレート | T | TKeyTrack |
+| 型エイリアス | 参照先の種類に合わせる。具体化したテンプレートにはTを引き継がない | FColorTrack |
+| メンバー・静的メンバー・引数・ローカル変数 | PascalCase。先頭に _ や s_ を付けない | LayerCount、NextSessionId、LayerId、DurationSeconds |
+| bool変数 | 小文字のbを先頭に付ける | bIsLocked、bHasChanges |
+| 関数・メソッド | 動作と対象、または戻り値を明示する。boolを返す関数は疑問形 | SaveDocument、IsLocked、CanSave |
+| 出力引数 | 書き込む参照引数にOutを推奨。boolはbを先に置く | OutDocument、bOutFound |
+| 名前付き定数 | 通常の変数と同じ。boolにはbを付ける | FormatVersion、bDefaultVisible |
+| マクロ | 必要な場合のみ製品接頭辞と大文字の単語をアンダースコアで結ぶ | `GEE_ENABLE_DIAGNOSTICS` |
+| 名前空間 | 製品略称、責務、必要なら内部実装の順 | GEE::Rendering、GEE::Rendering::Private |
 
-### 名前から判断できること
+### ファイルと名前の対応
 
-- 真偽値は状態・保有・可否を区別する。例えば `_isLocked` は状態、`HasChanges` は差分の有無、`CanSave` は保存可否。取得、計算、復元の違いは Get、Calculate、Restore で表す。
-- 同じスコープの数値は対象・役割・単位で区別する。発生個数は `burstCount`、連続発生は `particlesPerSecond`。保存時の秒とUI表示のフレームは `timeSeconds` と `frameIndex`。比較時は `originalColor` と `proposedColor` のように変更前後を残す。
-- min/max は両端を含む限界値、first/last は両端を含む要素、begin/end は終端を含まない範囲に使う。例として `beginIndex <= index && index < endIndex` の上端を lastIndex と呼ばない。
-- メンバーの先頭のアンダースコアはクラス内だけで使う。二重アンダースコア、アンダースコア直後の英大文字、グローバル名前空間で先頭がアンダースコアの名前は避ける。既存の外部APIのオーバーライドや標準ライブラリとの連携で要求される名前を維持する。
-- 作例の数値は固定定数にしない。層の個数を表す公開メンバー `Count` が発生設定の外で曖昧になるなら `BurstCount` とする。保存キー `emit.count` は改名しない。
+- 主な型名から型接頭辞だけを外す。FEffectDocumentの宣言は `EffectDocument.h`、実装は `EffectDocument.cpp`。型に対応しないファイルは責務で命名する。同名衝突時には責務の違いを表す語を補う。
+- U、A、SはそれぞれUObject、AActor、SWidgetの派生型に対応する。独立Editorの一般型には使わない。命名のためにUEへの依存や新しい型を増やさない。
+- 発生個数はBurstCount、連続発生はParticlesPerSecond。秒とフレームはTimeSecondsとFrameIndexで区別する。範囲は両端を含むFirstIndexとLastIndex、終端を含まないBeginIndexとEndIndexを使い分ける。
+- 既存の外部APIや標準C++の連携で固定された名前は維持する。C++のBurstCountと保存上の `emit.count` は別の契約として扱う。
 
 ### 書式とコメント
 

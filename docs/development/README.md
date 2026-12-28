@@ -12,7 +12,7 @@
 
 ## 命名規約の参照元
 
-UnityKBの[変数・関数の命名](https://github.com/DarumaPPAP/UnityKB/blob/e51d88087781b9f3af31ca846c03d5cf178ec86e/development/coding-standards.md)と[フォルダ配置の考え方](https://github.com/DarumaPPAP/UnityKB/blob/e51d88087781b9f3af31ca846c03d5cf178ec86e/development/architecture-standards.md)を参考にした。参照元はdraft。GameEffectEngineで適用する範囲は上記のC++規約と配置規則に記載する。C++の型・ファイル名は既存規約を維持し、C#固有の型接頭辞は導入しない。
+新規C++にはEpic公式の[Epic C++ Coding Standard](https://dev.epicgames.com/documentation/en-us/unreal-engine/epic-cplusplus-coding-standard-for-unreal-engine)のNaming Conventions、Namespaces、Physical Dependenciesに沿った命名を採用する。UnityKB由来の変数規則に優先する。UE固有の名前空間・マクロ接頭辞はGEEに置き換える。フォルダのPascalCase、SourceとTests、拡張子 .h と .cpp はEpicの用例を基に本製品で統一する。ビルド方式やライブラリ、既存試作の名前は変更しない。
 
 ## 最初の製品実装 M1a
 
