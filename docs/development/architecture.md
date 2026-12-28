@@ -2,26 +2,32 @@
 
 [開発規約](README.md) · [編集処理の境界](../design/architecture/editor-application.md) · [状態の所有者](../design/architecture/boundaries.md)
 
+## フォルダの命名
+
+- 製品は `Source/<モジュール名>/`、テストは `Tests/<対象モジュール名>/` に置く。各階層はPascalCaseとし、UIやAIは略称を維持する。
+- モジュール外に公開するヘッダーはPublic、内部ヘッダーと実装はPrivateへ置く。例は `Source/Core/Public/EffectDocument.h` と `Source/Core/Private/EffectDocument.cpp`。他モジュールのPrivateをインクルードしない。
+- 責務が独立するときだけ階層を増やす。型の接尾辞だけでManagersやControllersに集約しない。既存の文書・試作のパス、MSBuildのプロジェクト識別子、外部依存の名前は維持する。
+
 ## 配置と依存先
 
 以下は新しい実装を置く場所。列の「参照先」は自分から直接使用できる製品側の責務を表す。フォルダは最初の実装時に作り、空の階層や責務ごとのライブラリを先に増やさない。
 
 | 配置 | 担当 | 参照先 |
 | --- | --- | --- |
-| src/core/ | 作品、安定ID、値と単位、作品としての整合条件 | 他の製品層に依存しない |
-| src/persistence/ | JSONの入出力、素材パスの解決、置換保存 | core |
-| src/editing/ | 操作対象、権限、差分の検査 | core |
-| src/application/ | 開いている作品、選択、ロック、版、履歴、仮変更、確定と保存の調停 | core、editing、persistence |
-| src/simulation/ | CPUでの指定時刻評価と描画用の値 | core |
-| src/rendering/ | 描画、シェーダー、API固有の資源と同期 | 評価結果の型、coreの値型 |
-| src/preview/ | 表示時刻、カメラ、評価から提示までの調停 | simulation、rendering、coreの値型 |
-| src/ui/ | パネル、入力、表示、GUI固有の座標変換 | application、プレビュー操作、表示に必要な値型 |
-| src/ai/ | 外部AIとの接続、提案の受渡し、結果の変換 | applicationが公開する操作と値型 |
-| src/editor/ | 起動、実装の組合せ、ネイティブ表示先の受渡し | 必要な各層。各層から起動処理を呼ばない |
-| tests/ | 対象の責務と対応する試験。例は tests/persistence/ | 試験対象と必要な依存のみ |
+| Source/Core/ | 作品、安定ID、値と単位、作品としての整合条件 | 他の製品層に依存しない |
+| Source/Persistence/ | JSONの入出力、素材パスの解決、置換保存 | core |
+| Source/Editing/ | 操作対象、権限、差分の検査 | core |
+| Source/Application/ | 開いている作品、選択、ロック、版、履歴、仮変更、確定と保存の調停 | core、editing、persistence |
+| Source/Simulation/ | CPUでの指定時刻評価と描画用の値 | core |
+| Source/Rendering/ | 描画、シェーダー、API固有の資源と同期 | 評価結果の型、coreの値型 |
+| Source/Preview/ | 表示時刻、カメラ、評価から提示までの調停 | simulation、rendering、coreの値型 |
+| Source/UI/ | パネル、入力、表示、GUI固有の座標変換 | application、プレビュー操作、表示に必要な値型 |
+| Source/AI/ | 外部AIとの接続、提案の受渡し、結果の変換 | applicationが公開する操作と値型 |
+| Source/Editor/ | 起動、実装の組合せ、ネイティブ表示先の受渡し | 必要な各層。各層から起動処理を呼ばない |
+| Tests/ | 対象の責務と対応する試験。例は Tests/Persistence/ | 試験対象と必要な依存のみ |
 | validation/ | 技術比較用の独立試作 | 製品から参照しない |
 
-M1aではルートの `.slnx` と `Directory.Build.props` を起点に、src/core/ の `gee_core`、src/persistence/ の `gee_persistence`、tests/ の画面なしテストをそれぞれ `.vcxproj` で管理する。製品間の参照はテストから必要なライブラリへ、gee_persistenceからgee_coreへ向ける。テスト専用の依存を製品にリンクしない。個人のビルド出力はbuild/またはout/に分離する。
+M1aではルートの `.slnx` と `Directory.Build.props` を起点に、Source/Core/ の `gee_core`、Source/Persistence/ の `gee_persistence`、Tests/ の画面なしテストをそれぞれ `.vcxproj` で管理する。製品間の参照はテストから必要なライブラリへ、gee_persistenceからgee_coreへ向ける。テスト専用の依存を製品にリンクしない。個人のビルド出力はbuild/またはout/に分離する。
 
 ### 境界を確認する具体例
 

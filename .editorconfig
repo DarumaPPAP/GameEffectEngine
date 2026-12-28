@@ -1,11 +1,16 @@
 root = true
 
-[*.{cpp,hpp}]
+[*.{cpp,h,hpp}]
 charset = utf-8
 indent_style = space
 indent_size = 4
 insert_final_newline = true
 trim_trailing_whitespace = true
+
+[{Source,Tests}/**/*.{h,cpp,hpp}]
+indent_style = tab
+indent_size = 4
+tab_width = 4
 
 [CMakeLists.txt]
 charset = utf-8
