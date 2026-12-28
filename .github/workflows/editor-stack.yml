@@ -26,11 +26,20 @@ jobs:
           ref: 144727fad6ded3055d388dadc4072c9c25ee1891
           path: validation/editor-stack/deps/imgui
           persist-credentials: false
-      - uses: jurplel/install-qt-action@b344308e4483fc892e0d27b3cd1b173ebdd95f06
+      - name: Install pinned Qt Base 6.12.1
         if: matrix.probe == 'GUI'
-        with:
-          version: '6.12.0'
-          arch: win64_msvc2022_64
+        shell: pwsh
+        run: |
+          $url = 'https://download.qt.io/online/qtsdkrepository/windows_x86/desktop/qt6_6121/qt6_6121_msvc2022_64/qt.qt6.6121.win64_msvc2022_64/6.12.1-0-202611180427qtbase-Windows-Windows_11_24H2-MSVC2022-Windows-Windows_11_24H2-X86_64.7z'
+          curl.exe --fail --location --retry 3 -o qt.7z $url
+          if ((Get-FileHash qt.7z).Hash -ne '7e96dac9569f350c4e328be9f4a53ed18175ebfeec3e997cdd16832582ceb71e') { throw "Qt checksum mismatch" }
+          7z x qt.7z -oqt -bd -bso0
+          if ($LASTEXITCODE) { exit 1 }
+          $qt = (Get-ChildItem qt -Recurse -Filter Qt6Core.dll | Select-Object -First 1).Directory.Parent.FullName
+          if (!$qt) { throw "Qt missing" }
+          "CMAKE_PREFIX_PATH=$qt" >> $env:GITHUB_ENV
+          "QT_PLUGIN_PATH=$qt/plugins" >> $env:GITHUB_ENV
+          "$qt/bin" >> $env:GITHUB_PATH
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         if: matrix.probe == 'RHI'
         with:

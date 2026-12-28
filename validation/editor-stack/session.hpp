@@ -3,7 +3,7 @@
 #include <sstream>
 #include <string>
 
-#if defined(_MSC_VER) && (_MSC_FULL_VER < 195237029 || _MSVC_LANG < 202302L)
+#if defined(_MSC_VER) && (_MSC_FULL_VER < 195237029 || _MSVC_LANG <= 202002L)
 #error Check the MSVC version and C++23 mode
 #endif
 
