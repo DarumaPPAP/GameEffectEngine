@@ -1,6 +1,6 @@
 # GameEffectEngine Editor 仕様書・設計書 Index
 
-[製品概要](../README.md) · [Editorの初版仕様と完成条件](editor.md)
+[製品概要](../README.md) · [開発規約](development/README.md) · [Editorの初版仕様と完成条件](editor.md)
 
 最初に [標準画面と操作例](design/editor-ui/workspace.md) を見ると、魔法陣の一部を手動またはAIで調整する流れが分かります。[初版で制作する8つの作例](spec/effects/scope.md) は、Windows版の完成を判定するための課題です。
 

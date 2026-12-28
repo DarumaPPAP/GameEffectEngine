@@ -29,6 +29,8 @@ Windows版のプレビューは[Direct3D 11・Direct3D 12・Vulkan](docs/design/
 
 ## 開発の順序
 
+[開発規約とM1aの開始手順](docs/development/README.md) · [AGENTS.md](AGENTS.md)
+
 | 段階 | 目標 |
 | --- | --- |
 | 1. 独立Editor | 手動制作、3Dプレビュー、保存と再編集、AIによる生成・部分編集を完成させる |
