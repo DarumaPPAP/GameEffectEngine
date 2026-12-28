@@ -1,2 +1,4 @@
 * text=auto
 *.md text eol=lf
+ThirdParty/yyjson/* -text
+ThirdParty/yyjson/README.md text eol=lf

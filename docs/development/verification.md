@@ -6,7 +6,7 @@
 
 Windows x64、Visual Studio 2026、MSVC v145（Build Tools 14.52以降）、Windows SDKを使用する。製品本体はMSBuildで直接管理する。独立版CMakeは導入せず、製品用CMakeLists.txtを生成しない。外部ライブラリの構築にCMakeが必要な場合はVisual Studio同梱版を優先し、その手順を製品本体のビルド設定から分ける。
 
-### M1aで導入する構成
+### M1aの構成
 
 | 管理対象 | 役割 |
 | --- | --- |
@@ -18,10 +18,43 @@ Windows x64、Visual Studio 2026、MSVC v145（Build Tools 14.52以降）、Wind
 
 ### 製品の検証手順
 
-1. M1aでソリューションと画面なしテストを追加し、このページに実際のビルドコマンド、テスト名と実行方法を追記する。現段階では下記の試作のみ実行可能。
+1. リポジトリのルートで下記を実行する。[製品CI](../../.github/workflows/product-windows.yml)も同じソリューションと作例を使う。出力は `build/bin/<Platform>/<Configuration>/<Project>/`、中間ファイルは同じ構成の `build/obj/` に分離する。
 2. WindowsでMSBuildからDebug・Releaseをそれぞれビルドする。ツールチェーン導入・更新時にはMSBuild、ツールセット、コンパイラの完全な版と各自前プロジェクトの実コンパイル行を記録する。設定の上書きに注意し、`/std:c++23` または `-std:c++23` が有効なことを確認する。previewやlatestで代用しない。
 3. 各構成でテスト実行ファイルを直接起動し、失敗時には非ゼロの終了コードを返す。テスト0件を成功扱いにせず、Releaseで無効になるassertだけで判定しない。製品テストにCTestを要求しない。
 4. 製品用GitHub Actionsでは同じ手順を実行し、ビルドまたはテストの失敗をジョブに反映する。既存の試作CIの成功とは区別する。
+
+```powershell
+$vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+$msbuild = & $vswhere -latest -products '*' -version '[18.0,19.0)' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -find 'MSBuild\Current\Bin\amd64\MSBuild.exe'
+if (!$msbuild) { throw 'VS 2026のMSBuildが見つかりません' }
+& $msbuild -version
+New-Item -ItemType Directory -Force build | Out-Null
+foreach ($config in 'Debug','Release') {
+    & $msbuild GameEffectEngine.slnx /m /t:Rebuild /p:Platform=x64 /p:Configuration=$config /v:detailed *> "build/m1a-$config.log"
+    if ($LASTEXITCODE) { throw "ビルド失敗 $config" }
+    Select-String -Path "build/m1a-$config.log" -Pattern 'CL\.exe /c '
+    & ".\build\bin\x64\$config\gee_tests\gee_tests.exe"
+    if ($LASTEXITCODE) { throw "試験失敗 $config" }
+}
+```
+
+ローカルのSDKを明示するときはMSBuildに `/p:WindowsTargetPlatformVersion=10.0.26100.0` を渡す。yyjson.c の行は `/TC` で、C++規格と `/Zc:__cplusplus` は含めない。
+
+| 主な試験名 | 判定 |
+| --- | --- |
+| Core.DuplicateNamesAfterReorder、Core.MixedRibbonParentCycle、Core.DeepCycle | 表示名・順序に依存せず、親と帯をまたぐ循環も拒否 |
+| IO.HitRoundTrip、IO.Deterministic、IO.NumbersAndOrdering | 火花だけを24から12に変更し、再読込した作品と再保存したバイト列を照合 |
+| IO.EscapedDuplicate、IO.Version、IO.UnknownField | デコード後の重複、未知版、未対応項目を拒否 |
+| Assets.RelocateAndReplace、Assets.Missing、Assets.Recovery | 共有素材の片側の変更、フォルダ移動、欠損の警告と復旧 |
+| Save.LockedDestination、Save.SameSizeAndTimestampConflict、Save.ExternalDeletion | 置換失敗、同じサイズ・日時の外部変更、削除で上書きを止める |
+
+### 形式版1の対応範囲
+
+層、発生、運動、形状・帯、表面、素材参照、キーと制御点を型付きで復元する。構造と作品の意味を別々に検査する。整数項目は符号なし32ビットの整数表記で受け取る。素材は作品と同じディレクトリの `assets/` に用意する。再解析ポイントを経由する素材参照は拒否する。画像の寸法、OBJの内容、補間・再生結果は対象外。
+
+[LoadDocument と SaveDocument](../../Source/Persistence/Public/DocumentIO.h) は作品と別に保存元の絶対パスと原文を保持する。新規保存は素材が揃い、保存先が存在しない場合だけ許す。上書き時には直近の成功結果の Snapshot を渡す。既存の欠損素材は参照を残し、警告を返す。
+
+同じフォルダの一時ファイルを再読込し、出力バイトと作品を照合する。置換直前に旧JSONの全バイトを比較し、不一致なら中止する。比較から置換までの間は排他を保証できないため、ReplaceFileW が退避した版も比較する。競合時は更新済みの保存先と退避ファイルを残し、エラーの Location に同じディレクトリ内の退避名を返す。再保存前に両方を確認する。素材群を含む原子的な保存や電源断時の復旧は保証しない。
 
 ## M0限定の技術試作（製品開発の前提外）
 

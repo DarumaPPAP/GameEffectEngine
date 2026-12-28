@@ -4,7 +4,7 @@
 
 プロジェクトが変わっても、デザイナーは使い慣れた画面でエフェクトを作り、調整を続けられます。ゲームエンジンごとのデータ変換や描画設定はツールと連携機能が引き受ける設計です。
 
-**現在は設計段階です。** 最初の開発対象は Windows 向けの **GameEffectEngine Editor** です。実行ファイルはまだありません。
+**Windows向けEditorの作品読込・保存基盤（M1a）を実装しています。** Visual Studio 2026で [GameEffectEngine.slnx](GameEffectEngine.slnx) を開き、x64のDebugまたはReleaseでビルドできます。[画面なしのテスト手順](docs/development/verification.md)で動作を確認できます。Editorの画面と再生機能は後続段階の対象です。
 
 [仕様書・設計書 Index](docs/README.md) · [Editorの初版仕様と完成条件](docs/editor.md) · [画面設計](docs/design/editor-ui/workspace.md) · [表現範囲と8つの作例](docs/spec/effects/scope.md)
 
