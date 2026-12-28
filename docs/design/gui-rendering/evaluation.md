@@ -8,13 +8,9 @@
 
 ## Windowsの開発基準
 
-GameEffectEngine本体は **C++23** で開発する。Visual Studio 2026、MSVC v145（Build Tools 14.52以降）、CMakeを使う。新規開発で古いコンパイラに合わせる制約がなく、[MSVC 14.52で正式対応した言語モード](https://learn.microsoft.com/en-us/cpp/overview/what-s-new-for-msvc?view=msvc-180)を固定できるため。読込や検証の失敗理由を返す場面では `std::expected` を活用できる。
+GameEffectEngine本体は **C++23** で開発する。Visual Studio 2026、MSVC v145（Build Tools 14.52以降）、MSBuildを使う。Windows向けの初版ではVisual Studioのプロジェクトを直接管理し、生成ツールの版や追加のPATH設定に製品ビルドを依存させない。[MSVCの正式な言語モード](https://learn.microsoft.com/en-us/cpp/overview/what-s-new-for-msvc?view=msvc-180)と[製品ビルドの確認手順](../../development/verification.md)に従う。
 
-- 本体の各ターゲットに `CXX_STANDARD 23`、`CXX_STANDARD_REQUIRED ON`、`CXX_EXTENSIONS OFF` を設定する。外部ライブラリのビルド設定は一括で上書きしない。
-- Visual Studio用のプロジェクトを生成する場合、[Visual Studio 18 2026ジェネレーター](https://cmake.org/cmake/help/latest/generator/Visual%20Studio%2018%202026.html)はCMake 4.2から利用できる。ジェネレーターの対応とC++23モードの選択は個別に確認する。
-- [CMake 4.5.2のMSVC向け設定](https://github.com/Kitware/CMake/blob/v4.5.2/Modules/Compiler/MSVC-CXX.cmake)では、コンパイラの版が19.52.37029以上なら `-std:c++23` を選び、それより古い版では `-std:c++latest` を選ぶ場合がある。この境界は当該版の実装に基づく。
-- 試作ではCMake、ジェネレーター、ツールセット、コンパイラの完全なバージョンを記録する。DebugとReleaseの両方で本体のコンパイル行を確認し、実効指定が `/std:c++23` または `-std:c++23` の場合に合格とする。旧規格、preview、latestになった場合はツールの組み合わせを見直す。
-- GUIなしの編集テストと、GUI・描画基盤をリンクした試作を別々にビルドする。QtとDiligentCoreを組み合わせた動作は未検証。
+[技術試作](../../../validation/editor-stack/README.md)は再現用にCMake構成を維持する。GUIなしの編集テストと描画試作は分離する。QtとDiligentCoreの結合は未検証であり、正式採用の判断には製品構成での統合と配布条件の確認も含める。
 
 ## 試作候補
 
