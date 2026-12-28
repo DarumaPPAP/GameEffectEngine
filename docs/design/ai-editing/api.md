@@ -26,9 +26,9 @@
 
 - **create** は空作品へのaddだけを許す。layerは[作品の層](../effect-data/document.schema.json)と同じ形。提案内IDは仮ID。Editorが全層のIDを一度だけ予約し、親・帯の参照も変換してから比較する。前方参照可。重複、未解決、循環は全件拒否。素材は許可済みIDに限る。空の素材一覧でも基本図形で生成できる。
 - **edit** は依頼時の選択層だけにset、putKey、removeKey、removeを許す。対象の選択変更、鍵解除、素材実体の更新、任意パス、ファイル操作、履歴操作、採用操作は公開しない。removeは外部からの参照が残る場合に拒否。表示や移動で子の見え方が変わる場合は影響先を差分欄に併記する。
-- **set** は項目辞書にある葉または素材参照の単一置換。対象型の切替、ID、tracks全体の置換は禁止。valueの型とunitは依頼時の辞書で検査。例は emit.count=count、emit.rate=perSecond、shape.radius=m、surface.opacity=ratio、transform.rotation.z=deg、surface.image=assetId。自動単位変換や文字列から数値への暗黙変換はしない。キー付き属性の変更はputKeyを使う。
+- **set** は項目辞書にある葉または素材参照の単一置換。対象型の切替、ID、tracks全体の置換は禁止。valueは数値・文字列・真偽値のいずれかに限定し、各項目の型とunitは依頼時の辞書で検査。例は emit.count=count、emit.rate=perSecond、shape.radius=m、surface.opacity=ratio、transform.rotation.z=deg、surface.image=assetId。自動単位変換や文字列から数値への暗黙変換はしない。キー付き属性の変更はputKeyを使う。
 - **putKey** はproperty、axis、unitとkeyを渡す。既存IDなら移動・更新、新規なら仮IDを割り当て直す。異なる軸への変更や同一時刻の衝突は拒否。**removeKey** はpropertyとkeyIdで指定。最終キーを消したらトラックを除く。
-- 同一対象・項目への重複書込、同一キーの二重操作、同じ層の変更と削除の混在は拒否。別キーへの操作は同時に評価。提案全体を仮適用後に参照、値域、時刻、ロックと共有素材の存在を再検査。差分ゼロならnoChange。失敗時は一部も確定しない。
+- 同一対象・項目への複数のset、同じ項目へのsetとキー操作の混在、同一キーの二重操作、同じ層の変更と削除の混在は拒否。別キーへの操作は同時に評価。提案全体を仮適用後に参照、値域、時刻、ロックと共有素材の存在を再検査。差分ゼロならnoChangeで依頼を終了する。失敗時は一部も確定しない。
 
 ## 外部から新規生成する手順
 
@@ -53,7 +53,7 @@ Editorは比較用の候補を表示し、利用者が「適用」した時点�
 | 事象 | 処理と次の操作 |
 | --- | --- |
 | 空でない作品でcreate、未選択のedit | invalidScope。Editorで対象を確認してから再依頼 |
-| ロック、選択外、不正値、素材不足、参照切れ | locked、outOfScope、invalidValue、missingAsset、invalidReference。理由を示して再依頼 |
+| ロック、選択外、不正値、素材不足、参照切れ | locked、outOfScope、invalidValue、missingAsset、invalidReference。拒否した依頼を終了して再依頼可能にする |
 | 依頼中の編集・Undo、対象やロック変更、許可素材の更新 | staleRequest。元に戻しても依頼は再有効化しない。視点変更や再生だけなら継続 |
 | 新しい依頼、二重送信、比較中の手動操作 | 同一文書で未完了の依頼または候補は1件。新規開始時は既存を上書きせずbusy。中止後は旧IDを失効。受理済みIDの再送はalreadySubmitted。手動確定を優先し候補は失効 |
 | 未確定ドラッグ中の採用 | busy。仮変更の終了を待ち、確定で版が進んだら失効、取消なら再検査可能 |

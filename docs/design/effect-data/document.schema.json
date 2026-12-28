@@ -421,7 +421,15 @@
         "amplitude",
         "frequency"
       ],
-      "additionalProperties": false
+      "additionalProperties": false,
+      "dependentRequired": {
+        "path": [
+          "progress"
+        ],
+        "progress": [
+          "path"
+        ]
+      }
     },
     "shape": {
       "oneOf": [
@@ -847,7 +855,13 @@
               "type": "number"
             },
             "minItems": 2,
-            "maxItems": 2
+            "maxItems": 2,
+            "prefixItems": [
+              {
+                "minimum": 0,
+                "maximum": 1
+              }
+            ]
           },
           "minItems": 2,
           "maxItems": 2
@@ -859,7 +873,26 @@
         "value",
         "interpolation"
       ],
-      "additionalProperties": false
+      "additionalProperties": false,
+      "if": {
+        "properties": {
+          "interpolation": {
+            "const": "bezier"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "handles"
+        ]
+      },
+      "else": {
+        "not": {
+          "required": [
+            "handles"
+          ]
+        }
+      }
     },
     "track": {
       "type": "object",
@@ -887,7 +920,27 @@
         "axis",
         "keys"
       ],
-      "additionalProperties": false
+      "additionalProperties": false,
+      "if": {
+        "properties": {
+          "axis": {
+            "const": "life"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "keys": {
+            "items": {
+              "properties": {
+                "time": {
+                  "maximum": 1
+                }
+              }
+            }
+          }
+        }
+      }
     },
     "layer": {
       "type": "object",
