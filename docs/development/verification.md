@@ -2,9 +2,30 @@
 
 [開発規約](README.md) · [Windowsの開発基準](../design/gui-rendering/evaluation.md) · [ロードマップ](../roadmap.md)
 
-## 現在実行できる試験
+## 製品ビルドの規則
 
-Windows x64、Visual Studio 2026、MSVC v145（14.52以降）、Windows SDK、VS 18ジェネレーターに対応したCMakeを使う。リポジトリ直下のPowerShellから次の手順で、外部GUI・描画依存のない技術試作だけを確認できる。
+Windows x64、Visual Studio 2026、MSVC v145（Build Tools 14.52以降）、Windows SDKを使用する。製品本体はMSBuildで直接管理する。独立版CMakeは導入せず、製品用CMakeLists.txtを生成しない。外部ライブラリの構築にCMakeが必要な場合はVisual Studio同梱版を優先し、その手順を製品本体のビルド設定から分ける。
+
+### M1aで導入する構成
+
+| 管理対象 | 役割 |
+| --- | --- |
+| ルートの `.slnx` | Visual StudioとGitHub Actionsが同じソリューションを使用する。x64のDebugとReleaseを用意する |
+| 各 `.vcxproj` | ソース、プロジェクト参照、固有のインクルード先とリンク先を管理する。[配置・依存規則](architecture.md)に従う |
+| ルートの `Directory.Build.props` | 自前のC++プロジェクトに共通の正式C++23、`/utf-8`、`/Zc:__cplusplus` を設定する。外部プロジェクトやCのソースにC++専用設定を強制しない |
+
+プロジェクト定義はGitで管理し、ビルド出力と個人設定は含めない。依存取得はFetchContentを前提とせず、[依存追加の規則](cpp.md)に沿ってクリーンな環境から再現できる手順を記録する。
+
+### 製品の検証手順
+
+1. M1aでソリューションと画面なしテストを追加し、このページに実際のビルドコマンド、テスト名と実行方法を追記する。現段階では下記の試作のみ実行可能。
+2. WindowsでMSBuildからDebug・Releaseをそれぞれビルドする。ツールチェーン導入・更新時にはMSBuild、ツールセット、コンパイラの完全な版と各自前プロジェクトの実コンパイル行を記録する。設定の上書きに注意し、`/std:c++23` または `-std:c++23` が有効なことを確認する。previewやlatestで代用しない。
+3. 各構成でテスト実行ファイルを直接起動し、失敗時には非ゼロの終了コードを返す。テスト0件を成功扱いにせず、Releaseで無効になるassertだけで判定しない。製品テストにCTestを要求しない。
+4. 製品用GitHub Actionsでは同じ手順を実行し、ビルドまたはテストの失敗をジョブに反映する。既存の試作CIの成功とは区別する。
+
+## M0限定の技術試作（製品開発の前提外）
+
+以下のCMake・CTest手順は既存試作の再現用。Windows x64、Visual Studio 2026、MSVC v145（14.52以降）、Windows SDK、VS 18ジェネレーターに対応したCMakeを使う。同梱のcmakeとctestを利用できるリポジトリ直下のPowerShellから次の手順で、外部GUI・描画依存のない技術試作だけを確認できる。
 
 ```powershell
 cmake --version
@@ -20,13 +41,6 @@ foreach ($config in 'Debug', 'Release') {
 ```
 
 各構成でheadlessが1件成功すれば、この試作の検査は完了する。確認できるのは1層の変更・履歴・ロック・メモリ上の値の往復まで。GUIとRHIは[試作の手順](../../validation/editor-stack/README.md)と[Windows CI](../../.github/workflows/editor-stack.yml)を参照する。CIは試作フォルダと当該ワークフローの変更時に動く。文書や製品コードだけのPRでは自動実行されない。
-
-## 製品ビルドの規則
-
-- 製品のルートCMakeLists.txtと製品テストはM1aで導入する。導入したPRで、このページに実行可能な製品用コマンドと期待するテスト名を追記する。試作用と製品用のビルドディレクトリを共有しない。
-- 自前の各C++ターゲットに CXX_STANDARD 23、CXX_STANDARD_REQUIRED ON、CXX_EXTENSIONS OFF を指定。MSVCでは /utf-8 と /Zc:__cplusplus を指定する。インクルード先、リンク、コンパイル設定はターゲット単位とし、外部プロジェクトの設定を一括で変更しない。
-- ツールチェーンを導入・更新した場合はCMake、ジェネレーター、ツールセット、コンパイラの完全な版と実際のコンパイル行を確認する。DebugとReleaseの両方で自前のコードに /std:c++23 または -std:c++23 が有効であること。previewやlatestを正式モードの代用にしない。差分ビルドで行が出なければ新しい出力先で確認する。
-- 製品テストはCTestから実行できるようにする。テスト0件を成功扱いにしない。Releaseで無効になるassertだけで合否を判定しない。端末固有パス、認証情報、生成物をコミットしない。
 
 ## 変更に応じたテスト
 

@@ -21,7 +21,7 @@
 | tests/ | 対象の責務と対応する試験。例は tests/persistence/ | 試験対象と必要な依存のみ |
 | validation/ | 技術比較用の独立試作 | 製品から参照しない |
 
-M1aはリポジトリ直下のCMakeLists.txtと src/core/、src/persistence/、対応するtests/から始める。テスト専用の依存を製品にリンクしない。個人のビルド出力はbuild/またはout/に分離する。
+M1aではルートの `.slnx` と `Directory.Build.props` を起点に、src/core/ の `gee_core`、src/persistence/ の `gee_persistence`、tests/ の画面なしテストをそれぞれ `.vcxproj` で管理する。製品間の参照はテストから必要なライブラリへ、gee_persistenceからgee_coreへ向ける。テスト専用の依存を製品にリンクしない。個人のビルド出力はbuild/またはout/に分離する。
 
 ### 境界を確認する具体例
 
@@ -30,7 +30,7 @@ M1aはリポジトリ直下のCMakeLists.txtと src/core/、src/persistence/、�
 - **パネルを外す**　UIが消えても履歴と作品は残る。GUI型を編集命令に入れず、描画APIのハンドルを作品に保存しない。表示先の接続は起動・接続部分で行い、描画側が同じ領域に対して一度だけ画面提示する。
 - **外部AIを切断する**　接続に結び付く候補と権限を失効させる。AIから作品ファイルを直接更新させない。切断後も手動編集と保存が成立する。
 
-公開ヘッダー、CMakeのリンク先、起動時に必要な初期化の3点から依存を確認する。core、persistence、editing、application、CPU評価はGUI・描画SDK・モデル接続なしで構成、ビルド、実行できること。QtとDiligentCoreの正式採用は[選定条件](../design/gui-rendering/evaluation.md)で判断する。
+公開ヘッダー、プロジェクト参照とリンク先、起動時に必要な初期化の3点から依存を確認する。core、persistence、editing、application、CPU評価はGUI・描画SDK・モデル接続なしで構成、ビルド、実行できること。QtとDiligentCoreの正式採用は[選定条件](../design/gui-rendering/evaluation.md)で判断する。
 
 ## データ指向の適用
 
