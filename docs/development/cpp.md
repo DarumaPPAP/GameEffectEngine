@@ -10,9 +10,23 @@
 | --- | --- | --- |
 | ファイル | 小文字の単語をアンダースコアで区切る。宣言は .hpp、実装は .cpp | effect_document.hpp |
 | 型・列挙値 | PascalCase。所有するデータや責務で命名する | EffectDocument、LayerId、MissingAsset |
-| 関数・引数・変数・フィールド | lowerCamelCase。関数は操作、真偽値は判定内容、単位が曖昧な数値は単位まで書く | resolveReferences、isLocked、durationSeconds |
-| 定数 | 意味を示す名前のconstexprを使う。設定可能な値や作例を固定しない | formatVersion |
+| 関数・メソッド | PascalCase。動詞と必要な対象で表し、アンダースコアを使わない | ResolveReferences、SaveDocument、IsLocked |
+| 公開データメンバー | PascalCase。structの公開フィールドも含む | `Id`、`DurationSeconds` |
+| 非公開のインスタンスメンバー | private・protectedは先頭にアンダースコアを1個付け、次は英小文字 | `_layerCount`、`_isLocked` |
+| 非公開の静的データメンバー | s_に続けてcamelCase | `s_nextSessionId` |
+| 引数・ローカル変数 | camelCase。読取専用の引数やconstのローカル値も同じ | layerId、durationSeconds、hasChanges |
+| 名前付き定数 | SCREAMING_SNAKE_CASE。固定した意味を持つconstexpr定数はスコープやアクセス指定にかかわらずこの規則を優先 | `FORMAT_VERSION`、`MAX_LAYER_COUNT`（仕様上の上限がある場合だけ） |
 | 名前空間 | 製品は gee を起点とし、区別が必要な責務だけを分ける | gee、gee::rendering |
+
+### 名前から判断できること
+
+- 真偽値は状態・保有・可否を区別する。例えば `_isLocked` は状態、`HasChanges` は差分の有無、`CanSave` は保存可否。取得、計算、復元の違いは Get、Calculate、Restore で表す。
+- 同じスコープの数値は対象・役割・単位で区別する。発生個数は `burstCount`、連続発生は `particlesPerSecond`。保存時の秒とUI表示のフレームは `timeSeconds` と `frameIndex`。比較時は `originalColor` と `proposedColor` のように変更前後を残す。
+- min/max は両端を含む限界値、first/last は両端を含む要素、begin/end は終端を含まない範囲に使う。例として `beginIndex <= index && index < endIndex` の上端を lastIndex と呼ばない。
+- メンバーの先頭のアンダースコアはクラス内だけで使う。二重アンダースコア、アンダースコア直後の英大文字、グローバル名前空間で先頭がアンダースコアの名前は避ける。既存の外部APIのオーバーライドや標準ライブラリとの連携で要求される名前を維持する。
+- 作例の数値は固定定数にしない。層の個数を表す公開メンバー `Count` が発生設定の外で曖昧になるなら `BurstCount` とする。保存キー `emit.count` は改名しない。
+
+### 書式とコメント
 
 - UTF-8、空白4字、関数・型・制御文の開始波括弧は同じ行。製品の制御文には波括弧を付ける。1行に複数の処理を詰めない。
 - ヘッダーは単独で必要な宣言を読めるようにし、使用する標準ヘッダーを明記する。実装側では対応する自前ヘッダーを先に読む。ヘッダーに名前空間全体のusing指示を書かない。

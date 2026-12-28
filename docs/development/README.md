@@ -10,6 +10,10 @@
 | [ソースの配置と依存規則](architecture.md) | 変更を置く場所、状態の所有者、データ指向の適用箇所 |
 | [ビルド・試験・レビュー](verification.md) | Windowsの再現手順、変更別の試験、PRの確認項目 |
 
+## 命名規約の参照元
+
+UnityKBの[変数・関数の命名](https://github.com/DarumaPPAP/UnityKB/blob/e51d88087781b9f3af31ca846c03d5cf178ec86e/development/coding-standards.md)と[フォルダ配置の考え方](https://github.com/DarumaPPAP/UnityKB/blob/e51d88087781b9f3af31ca846c03d5cf178ec86e/development/architecture-standards.md)を参考にした。参照元はdraft。GameEffectEngineで適用する範囲は上記のC++規約と配置規則に記載する。C++の型・ファイル名は既存規約を維持し、C#固有の型接頭辞は導入しない。
+
 ## 最初の製品実装 M1a
 
 [形式版1案](../design/effect-data/format.md)の往復を検証する。JSONと素材フォルダを正本とする方針は決定済み。スキーマや拡張子は試作で検証する。Windowsの作業端末ではリポジトリのルートを開き、[現在の試験](verification.md)でツールチェーンを確認できる。

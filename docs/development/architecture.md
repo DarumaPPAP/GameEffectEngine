@@ -2,6 +2,13 @@
 
 [開発規約](README.md) · [編集処理の境界](../design/architecture/editor-application.md) · [状態の所有者](../design/architecture/boundaries.md)
 
+## フォルダの命名
+
+- 新しい製品・テスト用フォルダは英小文字で、複数語はハイフンで区切る。例は `core`、`persistence`、`asset-import`。既存の責務名を優先し、同じ概念に別の略称を作らない。
+- 最初に下表から状態や処理の所有者を選ぶ。例として作品の参照整合性は `src/core/`、JSONの読込は `src/persistence/` に置く。関連テストは `tests/persistence/` のように対応する責務名を使う。
+- 同じ理由で変更するコードは近くに置く。探索しにくくなり独立した責務がある場合にだけ階層を増やす。型の接尾辞だけで Managers や Controllers に集めたり、置き先に迷った処理を Common や Utils にまとめたりしない。
+- フォルダとファイル、プロジェクト名を区別する。例えば `src/persistence/document_reader.cpp` は `gee_persistence` に属する。既存の固定パス、外部依存、ツールが要求する名前を維持する。
+
 ## 配置と依存先
 
 以下は新しい実装を置く場所。列の「参照先」は自分から直接使用できる製品側の責務を表す。フォルダは最初の実装時に作り、空の階層や責務ごとのライブラリを先に増やさない。
