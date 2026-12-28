@@ -2,6 +2,8 @@
 
 [総合Index](../../README.md) · [この分野の仕様書一覧](README.md) · [対応する設計](../../design/effect-data/references.md)
 
+正本はUTF-8のJSON作品ファイルと同じ階層の素材フォルダとする。フォルダごと移動でき、作品の編集差分をテキストで確認できること。[形式版1案](../../design/effect-data/format.md)を参照。
+
 ## 作品として残すもの
 
 | 対象 | 保存・再読込で維持する情報 |

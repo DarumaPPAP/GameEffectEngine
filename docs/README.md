@@ -11,6 +11,15 @@
 | 設計案・選定案 | 目標を満たす方法の候補。採用前に試作で確認する |
 | 後続 | Editor完成後に比較するゲーム連携や、初版の対象外となる表現 |
 
+## 初版の詳細設計
+
+[仕様の点検記録](audit.md) · [開発ロードマップ](roadmap.md)
+
+1. [パネルごとの操作と確定規則](spec/editor-ui/operations.md)
+2. [JSON作品と素材の保存](design/effect-data/format.md)
+3. [AI操作APIとMCP接続](design/ai-editing/api.md)
+4. [シミュレーション](design/effects/simulation.md)と[描画手順](design/gui-rendering/frame.md)
+
 ## GUIと描画の設計を読む順序
 
 1. [GUIから独立した編集処理](design/architecture/editor-application.md)で、手動操作とAIの共通部分、画面を使わない試験を確認する。

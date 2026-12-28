@@ -1,0 +1,165 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "version": {
+      "const": 1
+    },
+    "requestId": {
+      "$ref": "#/$defs/id"
+    },
+    "operations": {
+      "type": "array",
+      "items": {
+        "oneOf": [
+          {
+            "type": "object",
+            "properties": {
+              "op": {
+                "enum": [
+                  "add"
+                ]
+              },
+              "layer": {
+                "$ref": "../effect-data/document.schema.json#/$defs/layer"
+              }
+            },
+            "required": [
+              "op",
+              "layer"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "op": {
+                "enum": [
+                  "remove"
+                ]
+              },
+              "target": {
+                "$ref": "#/$defs/id"
+              }
+            },
+            "required": [
+              "op",
+              "target"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "op": {
+                "enum": [
+                  "set"
+                ]
+              },
+              "target": {
+                "$ref": "#/$defs/id"
+              },
+              "property": {
+                "type": "string",
+                "minLength": 1
+              },
+              "unit": {
+                "type": "string",
+                "minLength": 1
+              },
+              "value": {}
+            },
+            "required": [
+              "op",
+              "target",
+              "property",
+              "unit",
+              "value"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "op": {
+                "enum": [
+                  "putKey"
+                ]
+              },
+              "target": {
+                "$ref": "#/$defs/id"
+              },
+              "property": {
+                "type": "string",
+                "minLength": 1
+              },
+              "unit": {
+                "type": "string",
+                "minLength": 1
+              },
+              "axis": {
+                "enum": [
+                  "seconds",
+                  "life"
+                ]
+              },
+              "key": {
+                "$ref": "../effect-data/document.schema.json#/$defs/key"
+              }
+            },
+            "required": [
+              "op",
+              "target",
+              "property",
+              "unit",
+              "axis",
+              "key"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "op": {
+                "enum": [
+                  "removeKey"
+                ]
+              },
+              "target": {
+                "$ref": "#/$defs/id"
+              },
+              "property": {
+                "type": "string",
+                "minLength": 1
+              },
+              "keyId": {
+                "$ref": "#/$defs/id"
+              }
+            },
+            "required": [
+              "op",
+              "target",
+              "property",
+              "keyId"
+            ],
+            "additionalProperties": false
+          }
+        ]
+      },
+      "minItems": 1
+    }
+  },
+  "required": [
+    "version",
+    "requestId",
+    "operations"
+  ],
+  "additionalProperties": false,
+  "$defs": {
+    "id": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "^[a-z][a-z0-9_-]*$"
+    }
+  }
+}

@@ -25,7 +25,7 @@ After Effectsに寄せた[標準画面](design/editor-ui/workspace.md)を共通�
 | 操作 | 確認する結果 |
 | --- | --- |
 | 新規作成 | 空の作品から手作業で始められる。AIに初案を作らせることもできる |
-| 素材とレイヤーの編集 | 画像を割り当て、レイヤーを追加・複製・削除できる。名前を変えても参照が保たれる |
+| 素材とレイヤーの編集 | 外部画像なしで作例01を制作し、別途画像の割当を試す。レイヤーを追加・複製・削除できる。名前を変えても参照が保たれる |
 | 動きの調整 | 発生時刻、個数、寿命、初速、色、サイズ、不透明度を調整できる。タイムラインで重なりを確認できる |
 | 3Dプレビュー | 視点を回転・移動・拡大縮小できる。再生、一時停止、時刻指定で効果を確認できる |
 | 部分編集 | 火花だけを選び、24個から12個に減らす。選択外の層やロックした値は変化しない |
@@ -47,6 +47,8 @@ Windows上で、ゲームエンジンのSDKやプロジェクトを用意せず�
 
 保存後の再現性は[作品データの仕様](spec/effect-data/document.md)、AIの競合と履歴は[生成・部分編集の仕様](spec/ai-editing/proposals.md)で判定する。Webモックアップでの操作確認とWindows版の合否は別々に記録する。
 
+[仕様の点検記録](audit.md)と[実装順序・段階ごとの合格条件](roadmap.md)を参照。
+
 ## 技術方針と未決定事項
 
 | 項目 | 初版の方針 | 試作で判断すること |
@@ -55,6 +57,6 @@ Windows上で、ゲームエンジンのSDKやプロジェクトを用意せず�
 | 編集 | GUIなしで動く[共通の編集処理](design/architecture/editor-application.md)を手動操作とAIが使う | 1レイヤーの編集・保存・再読込、GUIを取り外した試験 |
 | プレビュー | WindowsでDirect3D 11、Direct3D 12、Vulkanのすべてに対応する | RHIの実装、既定API、選択の反映時期、各APIでの表示差 |
 
-GameEffectEngine本体の言語規格は**C++23**とする。Windowsの開発基準はVisual Studio 2026、MSVC v145（14.52以降）、CMakeとする。ライブラリ、保存形式、AI接続方式は未決定。具体的な候補は[GUIと描画技術の選定案](design/gui-rendering/evaluation.md)にまとめる。
+GameEffectEngine本体の言語規格は**C++23**とする。Windowsの開発基準はVisual Studio 2026、MSVC v145（14.52以降）、CMakeとする。保存は[UTF-8のJSON作品と素材フォルダ](design/effect-data/format.md)とする。Editor内に加えて[外部AIからの操作](spec/ai-editing/proposals.md)を可能にする。ライブラリの正式採用とAIの接続方式は未決定。具体的な候補は[GUIと描画技術の選定案](design/gui-rendering/evaluation.md)にまとめる。
 
 ゲームへの組み込みでは、Editor完成後にUnity 6・URP・Windowsで[両方式を比較](design/architecture/boundaries.md)する。UnityのParticle System（Shuriken）は使用しない。専用ランタイムとVFX Graphへの変換を比較する際も、デザイナーがUnity側で手直しせずに反映できることを条件にする。

@@ -1,0 +1,959 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "version": {
+      "const": 1
+    },
+    "id": {
+      "$ref": "#/$defs/id"
+    },
+    "name": {
+      "type": "string",
+      "minLength": 1
+    },
+    "duration": {
+      "type": "number",
+      "exclusiveMinimum": 0
+    },
+    "fps": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 4294967295
+    },
+    "resolution": {
+      "type": "array",
+      "items": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 4294967295
+      },
+      "minItems": 2,
+      "maxItems": 2
+    },
+    "seed": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 4294967295
+    },
+    "assets": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/asset"
+      },
+      "minItems": 0
+    },
+    "layers": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/layer"
+      },
+      "minItems": 0
+    }
+  },
+  "required": [
+    "version",
+    "id",
+    "name",
+    "duration",
+    "fps",
+    "resolution",
+    "seed",
+    "assets",
+    "layers"
+  ],
+  "additionalProperties": false,
+  "$defs": {
+    "id": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "^[a-z][a-z0-9_-]*$"
+    },
+    "xyz": {
+      "type": "array",
+      "items": {
+        "type": "number"
+      },
+      "minItems": 3,
+      "maxItems": 3
+    },
+    "rgb": {
+      "type": "array",
+      "items": {
+        "type": "number",
+        "minimum": 0,
+        "maximum": 1
+      },
+      "minItems": 3,
+      "maxItems": 3
+    },
+    "points": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/xyz"
+      },
+      "minItems": 2
+    },
+    "asset": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "kind": {
+          "enum": [
+            "image",
+            "mesh"
+          ]
+        },
+        "path": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": "^assets/[a-z][a-z0-9_-]*[.](png|obj)$"
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "kind",
+        "path"
+      ],
+      "additionalProperties": false
+    },
+    "transform": {
+      "type": "object",
+      "properties": {
+        "position": {
+          "$ref": "#/$defs/xyz"
+        },
+        "rotation": {
+          "$ref": "#/$defs/xyz"
+        },
+        "scale": {
+          "type": "array",
+          "items": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          },
+          "minItems": 3,
+          "maxItems": 3
+        }
+      },
+      "required": [
+        "position",
+        "rotation",
+        "scale"
+      ],
+      "additionalProperties": false
+    },
+    "region": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "enum": [
+                "point"
+              ]
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "enum": [
+                "circle",
+                "sphere"
+              ]
+            },
+            "radius": {
+              "type": "number",
+              "exclusiveMinimum": 0
+            }
+          },
+          "required": [
+            "kind",
+            "radius"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "enum": [
+                "plane"
+              ]
+            },
+            "extent": {
+              "type": "array",
+              "items": {
+                "type": "number",
+                "exclusiveMinimum": 0
+              },
+              "minItems": 2,
+              "maxItems": 2
+            }
+          },
+          "required": [
+            "kind",
+            "extent"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "enum": [
+                "cone"
+              ]
+            },
+            "radius": {
+              "type": "number",
+              "exclusiveMinimum": 0
+            },
+            "height": {
+              "type": "number",
+              "exclusiveMinimum": 0
+            }
+          },
+          "required": [
+            "kind",
+            "radius",
+            "height"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "emit": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "mode": {
+              "enum": [
+                "single"
+              ]
+            }
+          },
+          "required": [
+            "mode"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "mode": {
+              "enum": [
+                "burst"
+              ]
+            },
+            "count": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 4294967295
+            },
+            "region": {
+              "$ref": "#/$defs/region"
+            },
+            "life": {
+              "type": "array",
+              "items": {
+                "type": "number",
+                "exclusiveMinimum": 0
+              },
+              "minItems": 2,
+              "maxItems": 2
+            },
+            "speed": {
+              "type": "array",
+              "items": {
+                "type": "number",
+                "minimum": 0
+              },
+              "minItems": 2,
+              "maxItems": 2
+            },
+            "direction": {
+              "enum": [
+                "radial",
+                "up"
+              ]
+            },
+            "space": {
+              "enum": [
+                "follow",
+                "world"
+              ]
+            }
+          },
+          "required": [
+            "mode",
+            "count",
+            "region",
+            "life",
+            "speed",
+            "direction",
+            "space"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "mode": {
+              "enum": [
+                "rate"
+              ]
+            },
+            "rate": {
+              "type": "number",
+              "minimum": 0
+            },
+            "region": {
+              "$ref": "#/$defs/region"
+            },
+            "life": {
+              "type": "array",
+              "items": {
+                "type": "number",
+                "exclusiveMinimum": 0
+              },
+              "minItems": 2,
+              "maxItems": 2
+            },
+            "speed": {
+              "type": "array",
+              "items": {
+                "type": "number",
+                "minimum": 0
+              },
+              "minItems": 2,
+              "maxItems": 2
+            },
+            "direction": {
+              "enum": [
+                "radial",
+                "up"
+              ]
+            },
+            "space": {
+              "enum": [
+                "follow",
+                "world"
+              ]
+            }
+          },
+          "required": [
+            "mode",
+            "rate",
+            "region",
+            "life",
+            "speed",
+            "direction",
+            "space"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "motion": {
+      "type": "object",
+      "properties": {
+        "acceleration": {
+          "$ref": "#/$defs/xyz"
+        },
+        "drag": {
+          "type": "number",
+          "minimum": 0
+        },
+        "spin": {
+          "$ref": "#/$defs/xyz"
+        },
+        "amplitude": {
+          "type": "number",
+          "minimum": 0
+        },
+        "frequency": {
+          "type": "number",
+          "minimum": 0
+        },
+        "offset": {
+          "$ref": "#/$defs/xyz"
+        },
+        "rotation": {
+          "$ref": "#/$defs/xyz"
+        },
+        "scale": {
+          "type": "array",
+          "items": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          },
+          "minItems": 3,
+          "maxItems": 3
+        },
+        "path": {
+          "$ref": "#/$defs/points"
+        },
+        "progress": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        }
+      },
+      "required": [
+        "acceleration",
+        "drag",
+        "spin",
+        "amplitude",
+        "frequency"
+      ],
+      "additionalProperties": false
+    },
+    "shape": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "enum": [
+                "circle",
+                "ring",
+                "sector"
+              ]
+            },
+            "radius": {
+              "type": "number",
+              "exclusiveMinimum": 0
+            },
+            "width": {
+              "type": "number",
+              "exclusiveMinimum": 0
+            },
+            "angle": {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "maximum": 360
+            },
+            "trim": {
+              "type": "array",
+              "items": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1
+              },
+              "minItems": 2,
+              "maxItems": 2
+            },
+            "copies": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 4294967295
+            }
+          },
+          "required": [
+            "kind",
+            "radius",
+            "width",
+            "angle",
+            "trim",
+            "copies"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "enum": [
+                "line",
+                "polyline"
+              ]
+            },
+            "points": {
+              "$ref": "#/$defs/points"
+            },
+            "width": {
+              "type": "number",
+              "exclusiveMinimum": 0
+            },
+            "trim": {
+              "type": "array",
+              "items": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1
+              },
+              "minItems": 2,
+              "maxItems": 2
+            },
+            "copies": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 4294967295
+            }
+          },
+          "required": [
+            "kind",
+            "points",
+            "width",
+            "trim",
+            "copies"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "enum": [
+                "plane"
+              ]
+            },
+            "facing": {
+              "enum": [
+                "camera",
+                "fixed",
+                "velocity"
+              ]
+            },
+            "stretch": {
+              "type": "number",
+              "exclusiveMinimum": 0
+            }
+          },
+          "required": [
+            "kind",
+            "facing",
+            "stretch"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "enum": [
+                "sphere",
+                "cylinder",
+                "cone"
+              ]
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "enum": [
+                "mesh"
+              ]
+            },
+            "asset": {
+              "$ref": "#/$defs/id"
+            }
+          },
+          "required": [
+            "kind",
+            "asset"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "enum": [
+                "ribbon"
+              ]
+            },
+            "width": {
+              "type": "number",
+              "exclusiveMinimum": 0
+            },
+            "uv": {
+              "enum": [
+                "stretch",
+                "repeat"
+              ]
+            },
+            "fade": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1
+            },
+            "source": {
+              "oneOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "mode": {
+                      "enum": [
+                        "path"
+                      ]
+                    },
+                    "points": {
+                      "$ref": "#/$defs/points"
+                    },
+                    "trim": {
+                      "type": "array",
+                      "items": {
+                        "type": "number",
+                        "minimum": 0,
+                        "maximum": 1
+                      },
+                      "minItems": 2,
+                      "maxItems": 2
+                    }
+                  },
+                  "required": [
+                    "mode",
+                    "points",
+                    "trim"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "mode": {
+                      "enum": [
+                        "ends"
+                      ]
+                    },
+                    "start": {
+                      "$ref": "#/$defs/id"
+                    },
+                    "end": {
+                      "$ref": "#/$defs/id"
+                    },
+                    "jitter": {
+                      "type": "number",
+                      "minimum": 0
+                    }
+                  },
+                  "required": [
+                    "mode",
+                    "start",
+                    "end",
+                    "jitter"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "mode": {
+                      "enum": [
+                        "history"
+                      ]
+                    },
+                    "target": {
+                      "$ref": "#/$defs/id"
+                    },
+                    "limit": {
+                      "enum": [
+                        "seconds",
+                        "meters"
+                      ]
+                    },
+                    "amount": {
+                      "type": "number",
+                      "exclusiveMinimum": 0
+                    }
+                  },
+                  "required": [
+                    "mode",
+                    "target",
+                    "limit",
+                    "amount"
+                  ],
+                  "additionalProperties": false
+                }
+              ]
+            }
+          },
+          "required": [
+            "kind",
+            "width",
+            "uv",
+            "fade",
+            "source"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "surface": {
+      "type": "object",
+      "properties": {
+        "color": {
+          "$ref": "#/$defs/rgb"
+        },
+        "opacity": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "emission": {
+          "type": "number",
+          "minimum": 0
+        },
+        "blend": {
+          "enum": [
+            "alpha",
+            "add"
+          ]
+        },
+        "uvSpeed": {
+          "type": "array",
+          "items": {
+            "type": "number"
+          },
+          "minItems": 2,
+          "maxItems": 2
+        },
+        "uvSpin": {
+          "type": "number"
+        },
+        "image": {
+          "$ref": "#/$defs/id"
+        },
+        "mask": {
+          "$ref": "#/$defs/id"
+        },
+        "dissolve": {
+          "type": "object",
+          "properties": {
+            "noise": {
+              "$ref": "#/$defs/id"
+            },
+            "threshold": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1
+            },
+            "edge": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1
+            },
+            "edgeColor": {
+              "$ref": "#/$defs/rgb"
+            }
+          },
+          "required": [
+            "noise",
+            "threshold",
+            "edge",
+            "edgeColor"
+          ],
+          "additionalProperties": false
+        },
+        "sheet": {
+          "type": "object",
+          "properties": {
+            "columns": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 4294967295
+            },
+            "rows": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 4294967295
+            },
+            "start": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 4294967295
+            },
+            "count": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 4294967295
+            },
+            "fps": {
+              "type": "number",
+              "exclusiveMinimum": 0
+            },
+            "loop": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "columns",
+            "rows",
+            "start",
+            "count",
+            "fps",
+            "loop"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "color",
+        "opacity",
+        "emission",
+        "blend",
+        "uvSpeed",
+        "uvSpin"
+      ],
+      "additionalProperties": false
+    },
+    "key": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "time": {
+          "type": "number",
+          "minimum": 0
+        },
+        "value": {
+          "type": "number"
+        },
+        "interpolation": {
+          "enum": [
+            "hold",
+            "linear",
+            "bezier"
+          ]
+        },
+        "handles": {
+          "type": "array",
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "number"
+            },
+            "minItems": 2,
+            "maxItems": 2
+          },
+          "minItems": 2,
+          "maxItems": 2
+        }
+      },
+      "required": [
+        "id",
+        "time",
+        "value",
+        "interpolation"
+      ],
+      "additionalProperties": false
+    },
+    "track": {
+      "type": "object",
+      "properties": {
+        "property": {
+          "type": "string",
+          "minLength": 1
+        },
+        "axis": {
+          "enum": [
+            "seconds",
+            "life"
+          ]
+        },
+        "keys": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/key"
+          },
+          "minItems": 1
+        }
+      },
+      "required": [
+        "property",
+        "axis",
+        "keys"
+      ],
+      "additionalProperties": false
+    },
+    "layer": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "visible": {
+          "type": "boolean"
+        },
+        "parent": {
+          "$ref": "#/$defs/id"
+        },
+        "start": {
+          "type": "number",
+          "minimum": 0
+        },
+        "end": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "period": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "transform": {
+          "$ref": "#/$defs/transform"
+        },
+        "emit": {
+          "$ref": "#/$defs/emit"
+        },
+        "motion": {
+          "$ref": "#/$defs/motion"
+        },
+        "shape": {
+          "$ref": "#/$defs/shape"
+        },
+        "surface": {
+          "$ref": "#/$defs/surface"
+        },
+        "tracks": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/track"
+          },
+          "minItems": 0
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "visible",
+        "start",
+        "end",
+        "transform",
+        "emit",
+        "motion",
+        "shape",
+        "surface",
+        "tracks"
+      ],
+      "additionalProperties": false
+    }
+  }
+}
