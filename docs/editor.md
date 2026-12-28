@@ -1,6 +1,6 @@
 # GameEffectEngine Editor 初期仕様案
 
-[製品概要に戻る](../README.md)
+[製品概要に戻る](../README.md) · [仕様書・設計書 Index](README.md)
 
 ## 目的
 
