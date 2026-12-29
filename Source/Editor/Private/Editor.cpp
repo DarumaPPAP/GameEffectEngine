@@ -230,9 +230,9 @@ namespace GEE::Editor
 				QAction* Sample = BindText(File->addAction(QString(), this, [this]() { OpenPath(SamplePath()); }), "Sample");
 				Sample->setObjectName("SampleProject");
 				File->addSeparator();
-				SaveAction = BindText(File->addAction(QString(), QKeySequence::Save, this, [this]() { Save(false); }), "Save");
+				QAction* SaveAction = BindText(File->addAction(QString(), QKeySequence::Save, this, [this]() { Save(false); }), "Save");
 				SaveAction->setObjectName("SaveProject");
-				SaveAsAction = BindText(File->addAction(QString(), QKeySequence::SaveAs, this, [this]() { Save(true); }), "SaveAs");
+				QAction* SaveAsAction = BindText(File->addAction(QString(), QKeySequence::SaveAs, this, [this]() { Save(true); }), "SaveAs");
 				QMenu* Edit = BindText(menuBar()->addMenu(QString()), "Edit", "title");
 				QAction* Undo = BindText(Edit->addAction(QString(), QKeySequence::Undo, this,
 				    [this]() { Finish(Session->Undo()); }), "Undo");
@@ -494,10 +494,15 @@ namespace GEE::Editor
 				QWidget* Controls = Panel("Controls", Qt::RightDockWidgetArea, 282);
 				QVBoxLayout* Layout = new QVBoxLayout(Controls);
 				Layout->setContentsMargins(0, 0, 0, 0);
+				ControlPages = new QStackedWidget;
+				Layout->addWidget(ControlPages);
+				QLabel* Empty = BindText(new QLabel, "NoSelection");
+				Empty->setAlignment(Qt::AlignCenter);
+				ControlPages->addWidget(Empty);
 				QScrollArea* Scroll = new QScrollArea;
 				Scroll->setFrameShape(QFrame::NoFrame);
 				Scroll->setWidgetResizable(true);
-				Layout->addWidget(Scroll);
+				ControlPages->addWidget(Scroll);
 				QWidget* Body = new QWidget;
 				Scroll->setWidget(Body);
 				QFormLayout* Form = new QFormLayout(Body);
@@ -750,6 +755,7 @@ namespace GEE::Editor
 			void Inspect()
 			{
 				const bool bSelected = Rows->currentRow() >= 0;
+				ControlPages->setCurrentIndex(bSelected ? 1 : 0);
 				const bool bLocked = std::ranges::contains(Session->Scope().Locks, FLock{Target(), {}});
 				Locked->setChecked(bLocked);
 				Locked->setEnabled(bSelected);
@@ -783,8 +789,15 @@ namespace GEE::Editor
 				Halve->setVisible(!bPending);
 				Compare->setVisible(bPending);
 				Compare->setText(Strings.Text(bOriginal ? "Candidate" : "Compare"));
-				Proposal->setText(bPending ? Strings.Text("Difference").arg(OriginalCount).arg(OriginalCount / 2)
-				    : (Locked->isChecked() ? Strings.Text("Locked") : (Count->isEnabled() ? Name->text() : Strings.Text("Choose"))));
+				if (Rows->currentRow() < 0)
+				{
+					Proposal->setText(Strings.Text("Idle"));
+				}
+				else
+				{
+					Proposal->setText(bPending ? Strings.Text("Difference").arg(OriginalCount).arg(OriginalCount / 2)
+					    : (Locked->isChecked() ? Strings.Text("Locked") : (Count->isEnabled() ? Name->text() : Strings.Text("Choose"))));
+				}
 				Proposal->setToolTip(Proposal->text().toHtmlEscaped());
 			}
 
@@ -1037,6 +1050,7 @@ namespace GEE::Editor
 				bOriginal = false;
 				if (Pages->currentIndex() == 0)
 				{
+					Pages->widget(0)->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Ignored);
 					Pages->setCurrentIndex(1);
 					ProjectTools->show();
 					setContextMenuPolicy(Qt::DefaultContextMenu);
@@ -1104,9 +1118,8 @@ namespace GEE::Editor
 			}
 
 			QStackedWidget* Pages = new QStackedWidget;
+			QStackedWidget* ControlPages = nullptr;
 			QMenu* Recent = nullptr;
-			QAction* SaveAction = nullptr;
-			QAction* SaveAsAction = nullptr;
 			QToolBar* ProjectTools = nullptr;
 			QList<QAction*> ProjectActions;
 			QList<QDockWidget*> ProjectDocks;

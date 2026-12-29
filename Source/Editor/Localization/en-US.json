@@ -86,5 +86,7 @@
   "RequiredName": "Enter a project name.",
   "InvalidDuration": "Enter a positive duration within the supported time range.",
   "PositiveInteger": "Enter an integer from 1 to 4294967295.",
-  "InvalidSeed": "Enter an integer from 0 to 4294967295."
+  "InvalidSeed": "Enter an integer from 0 to 4294967295.",
+  "NoSelection": "No layer selected",
+  "Idle": "Idle"
 }

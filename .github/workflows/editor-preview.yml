@@ -67,6 +67,7 @@ jobs:
           $p = Start-Process 'build/bin/x64/Release/gee_editor/GameEffectEngine.exe' -ArgumentList '--smoke-test' -PassThru
           if (!$p.WaitForExit(45000)) { $p.Kill(); throw 'Launch timeout' }
           if ($p.ExitCode -ne 0) { throw "Editor smoke test failed ($($p.ExitCode))" }
+          Move-Item "$out/NewProject.png" build/NewProject.png
           Move-Item "$out/Start.png" build/Start.png
           Move-Item "$out/Empty.png" build/Empty.png
           Move-Item build/bin/x64/Release/gee_editor/English.png build/English.png
@@ -85,6 +86,7 @@ jobs:
           path: |
             build/Preview.png
             build/English.png
+            build/NewProject.png
             build/Start.png
             build/Empty.png
           if-no-files-found: error

@@ -113,28 +113,34 @@ namespace GEE::Editor
 		Sparks.Transform.Scale = {0.032, 0.032, 0.032};
 		Sparks.Shape = FPlaneShape{EFacing::Velocity, 5};
 		Sparks.Emission = FBurstEmission{96, FPointRegion{}, {0.32, 0.67}, {32, 135}, EDirection::Radial, EEmissionSpace::World};
-		Sparks.Surface.Color = {1, 0.48, 0.12};
+		Sparks.Surface.Color = {1, 0.48, 0.15};
 
 		FEffectLayer& Ring = Layers[1];
 		Ring.LayerId.Value = "ring";
 		Ring.Name = "リング";
-		Ring.Shape = FArcShape{EArcKind::Ring, 0.75, 0.012, 360, {0, 1}, 1};
-		Ring.Surface.Color = {0.3, 0.65, 1};
+		Ring.Shape = FArcShape{EArcKind::Ring, 0.1, 0.012, 360, {0, 1}, 1};
+		Ring.Surface.Color = {1, 0.55, 0.24};
 
 		FEffectLayer& Flash = Layers[2];
 		Flash.LayerId.Value = "flash";
 		Flash.Name = "閃光";
 		Flash.EndTimeSeconds = 0.35;
-		Flash.Shape = FArcShape{EArcKind::Circle, 0.55, 0.01, 360, {0, 1}, 1};
-		Flash.Surface.Color = {0.83, 0.56, 1};
-		for (FEffectLayer* Layer : {&Sparks, &Flash})
+		Flash.Shape = FArcShape{EArcKind::Circle, 0.28, 0.01, 360, {0, 1}, 1};
+		Flash.Surface.Color = {1, 0.78, 0.42};
+		// 短い作品でも終了時刻を越えないよう、追加する曲線は寿命比で保持する。
+		const auto Curve = [](const char* Property, double From, double Begin, double To, double End)
 		{
-			FEffectTrack Fade;
-			Fade.PropertyId = "surface.opacity";
-			Fade.TimeAxis = ETimeAxis::LifeRatio;
-			Fade.Keys = {{{"a"}, 0, 1, EInterpolationMode::Linear, {}}, {{"b"}, 1, 0, EInterpolationMode::Linear, {}}};
-			Layer->Tracks.push_back(Fade);
-		}
+			FEffectTrack Track;
+			Track.PropertyId = Property;
+			Track.TimeAxis = ETimeAxis::LifeRatio;
+			Track.Keys = {{{"a"}, Begin, From, EInterpolationMode::Linear, {}},
+			              {{"b"}, End, To, EInterpolationMode::Linear, {}}};
+			return Track;
+		};
+		Sparks.Tracks.push_back(Curve("surface.opacity", 1, 0.45, 0, 1));
+		Ring.Tracks.push_back(Curve("shape.radius", 0.1, 0, 2.3, 1));
+		Ring.Tracks.push_back(Curve("surface.opacity", 0.95, 0.38, 0, 0.86));
+		Flash.Tracks.push_back(Curve("surface.opacity", 1, 0, 0, 1));
 		return Layers;
 	}
 }

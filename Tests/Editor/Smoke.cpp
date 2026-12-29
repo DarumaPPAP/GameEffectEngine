@@ -3,7 +3,6 @@
 #include <QDialogButtonBox>
 #include <QTableWidget>
 #include <QTimer>
-#include <QMessageBox>
 #include <QFileDialog>
 #include <QFileInfo>
 #include <QTemporaryDir>
@@ -75,6 +74,7 @@ namespace GEE::Editor
 			QDialog* Dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
 			if (Dialog)
 			{
+				Dialog->grab().save(QApplication::applicationDirPath() + "/NewProject.png");
 				Dialog->reject();
 			}
 		});
@@ -92,9 +92,10 @@ namespace GEE::Editor
 				return;
 			}
 			QLineEdit* Width = Dialog->findChild<QLineEdit*>("width");
+			QLineEdit* Height = Dialog->findChild<QLineEdit*>("height");
 			QLineEdit* Title = Dialog->findChild<QLineEdit*>("name");
 			QDialogButtonBox* Buttons = Dialog->findChild<QDialogButtonBox*>();
-			if (!Width || !Title || !Buttons)
+			if (!Width || !Height || !Title || !Buttons)
 			{
 				Dialog->reject();
 				return;
@@ -103,7 +104,8 @@ namespace GEE::Editor
 			Buttons->button(QDialogButtonBox::Ok)->click();
 			bRejectedZero = Dialog->isVisible();
 			Width->setText("1280");
-			Title->setText("Test 開始");
+			Height->setText("720");
+			Title->setText("First Effect");
 			Buttons->button(QDialogButtonBox::Ok)->click();
 		});
 		New->trigger();
@@ -138,7 +140,7 @@ namespace GEE::Editor
 		}
 		const QJsonObject Document = QJsonDocument::fromJson(Saved.readAll()).object();
 		Saved.close();
-		if (Document.value("name").toString() != "Test 開始" || !Document.value("layers").isArray() ||
+		if (Document.value("name").toString() != "First Effect" || !Document.value("layers").isArray() ||
 		    !Document.value("layers").toArray().isEmpty() || Document.value("resolution").toArray().at(0).toInt() != 1280 ||
 		    QSettings().value("RecentProjects").toStringList().size() != 1)
 		{
@@ -169,7 +171,7 @@ namespace GEE::Editor
 			return 27;
 		}
 		Recent->actions().first()->trigger();
-		if (Rows->rowCount() || !Window.windowTitle().contains("Test 開始"))
+		if (Rows->rowCount() || !Window.windowTitle().contains("First Effect"))
 		{
 			return 28;
 		}
