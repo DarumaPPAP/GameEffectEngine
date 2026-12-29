@@ -625,7 +625,8 @@ int main(int Count, char** Arguments)
 		QPushButton:disabled, QDoubleSpinBox:disabled { color: #83858d; background: #2b2c31; }
 		QLabel { padding: 4px; }
 		QLineEdit, QDoubleSpinBox { background: #191a1e; color: #70c4ff; padding: 4px; border: 1px solid #393b42; }
-		QTableWidget { border: 0; background: #202125; selection-background-color: #324961; }
+		QTableWidget { border: 0; background: #202125; selection-background-color: #324961; selection-color: #f4f9ff; }
+		QTableWidget::item:selected { color: #f4f9ff; background: #324961; }
 		QSlider::groove:horizontal { height: 4px; background: #42454c; }
 		QSlider::sub-page:horizontal { background: #367db3; }
 		QSlider::handle:horizontal { width: 10px; margin: -6px 0; background: #66bcff; border-radius: 2px; }
