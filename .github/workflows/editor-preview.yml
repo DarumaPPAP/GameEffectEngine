@@ -56,7 +56,7 @@ jobs:
         shell: pwsh
         run: |
           $env:QT_QPA_PLATFORM = 'windows'
-          $p = Start-Process 'build/bin/x64/Release/gee_editor/GameEffectEngineEditor.exe' -ArgumentList '--smoke-test' -PassThru
+          $p = Start-Process 'build/bin/x64/Release/gee_editor/GameEffectEngine.exe' -ArgumentList '--smoke-test' -PassThru
           if (!$p.WaitForExit(45000)) { $p.Kill(); throw 'Launch timeout' }
           if ($p.ExitCode -ne 0) { throw "Editor smoke test failed ($($p.ExitCode))" }
           Move-Item build/bin/x64/Release/gee_editor/Preview.png build/Preview.png

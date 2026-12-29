@@ -1,6 +1,6 @@
 # GameEffectEngine Editor 先行版
 
-Windows x64。ZIP を空のフォルダへ全展開し、GameEffectEngineEditor.exe を起動する。DLL、platforms、SolarBurst.gee.json は同じ配置を維持する。署名なしの開発用ビルド。
+Windows x64。ZIP を空のフォルダへ全展開し、GameEffectEngine.exe を起動する。DLL、platforms、SolarBurst.gee.json は同じ配置を維持する。署名なしの開発用ビルド。
 
 - 起動時は Solar Burst の火花を選択。Space で再生・停止し、時間軸の青いハンドルで移動する。下の行で層を選び、右で名前、表示、ロック、一括発生数、発光、RGB の基準値を変更する。キー付きの値は再生時にキーが優先される。
 - 左のプリセットを押すと選択行の上に作例の層を追加する。短い作品で時間範囲が合わない場合は追加を拒否する。Ctrl+Z と Ctrl+Y で履歴を移動する。
@@ -14,7 +14,7 @@ Visual Studio 2026、MSVC v145、x64、C++23、Qt Base 6.12.1 MSVC 2022 x64 キ�
 
 ```bat
 msbuild Source\Editor\gee_editor.vcxproj /m /p:Platform=x64 /p:Configuration=Release
-build\bin\x64\Release\gee_editor\GameEffectEngineEditor.exe
+build\bin\x64\Release\gee_editor\GameEffectEngine.exe
 ```
 
 Qt が不要な既存の GameEffectEngine.slnx はそのまま利用できる。Editor は独立した MSBuild ターゲット。CI のみ /p:GeeSmoke=true を指定して --smoke-test で画面の撮影、ロック、編集、提案、Undo、Redo を確認する。IME、実機 DPI、Dock 再接続、実 GPU は別途確認する。
