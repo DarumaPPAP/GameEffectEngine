@@ -1,0 +1,70 @@
+name: Windows Editor Preview
+on:
+  pull_request:
+    paths:
+      - "Source/**"
+      - "Tests/Editor/**"
+      - "Directory.Build.props"
+      - ".github/workflows/editor-preview.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  preview:
+    runs-on: windows-2025-vs2026
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Install Qt Base 6.12.1
+        shell: pwsh
+        run: |
+        run: |
+          $url = 'https://download.qt.io/online/qtsdkrepository/windows_x86/desktop/qt6_6121/qt6_6121_msvc2022_64/qt.qt6.6121.win64_msvc2022_64/6.12.1-0-202611180427qtbase-Windows-Windows_11_24H2-MSVC2022-Windows-Windows_11_24H2-X86_64.7z'
+          curl.exe --fail --location --retry 3 -o qt.7z $url
+          if ((Get-FileHash qt.7z).Hash -ne '7e96dac9569f350c4e328be9f4a53ed18175ebfeec3e997cdd16832582ceb71e') { throw "Qt checksum mismatch" }
+          7z x qt.7z -oqt -bd -bso0
+          if ($LASTEXITCODE) { exit 1 }
+          $qt = (Get-ChildItem qt -Recurse -Filter Qt6Core.dll | Select-Object -First 1).Directory.Parent.FullName
+          "QTDIR=$qt" >> $env:GITHUB_ENV
+      - name: Build Release x64
+        shell: pwsh
+        run: |
+          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          $msbuild = & $vswhere -latest -products '*' -version '[18.0,19.0)' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -find 'MSBuild\Current\Bin\amd64\MSBuild.exe'
+          if (!$msbuild) { throw 'VS 2026 MSBuild missing' }
+          & $msbuild Source/Editor/gee_editor.vcxproj /m /p:Configuration=Release /p:Platform=x64 /v:minimal
+          if ($LASTEXITCODE) { exit 1 }
+          $vs = & $vswhere -latest -products '*' -version '[18.0,19.0)' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          $crt = Get-ChildItem "$vs/VC/Redist/MSVC/*/x64/Microsoft.VC*.CRT" -Directory | Sort-Object FullName -Descending | Select-Object -First 1
+          if (!$crt) { throw 'MSVC runtime missing' }
+          $out = 'build/bin/x64/Release/gee_editor'
+          Copy-Item "$($crt.FullName)/*.dll" $out
+          Copy-Item ThirdParty/yyjson/LICENSE "$out/yyjson-LICENSE.txt"
+          Copy-Item Source/Editor/README.md "$out/README.md"
+          foreach ($license in 'LGPL-3.0-only','GPL-3.0-only') {
+            curl.exe -fLsS --retry 3 -o "$out/$license.txt" "https://raw.githubusercontent.com/qt/qtbase/5af1a37e31a869cd6eb8a73d82e2c71a450e6634/LICENSES/$license.txt"
+            if ($LASTEXITCODE) { exit 1 }
+          }
+      - name: Launch packaged editor and verify editing
+        shell: pwsh
+        run: |
+          $env:QT_QPA_PLATFORM = 'offscreen'
+          $p = Start-Process 'build/bin/x64/Release/gee_editor/GameEffectEngineEditor.exe' -ArgumentList '--smoke-test' -PassThru
+          if (!$p.WaitForExit(45000)) { $p.Kill(); throw 'Launch timeout' }
+          if ($p.ExitCode -ne 0) { throw "Editor smoke test failed ($($p.ExitCode))" }
+          Move-Item build/bin/x64/Release/gee_editor/Preview.png build/Preview.png
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: GameEffectEngineEditor-Windows-x64
+          path: |
+            build/bin/x64/Release/gee_editor/*
+            !build/bin/x64/Release/gee_editor/*.pdb
+            !build/bin/x64/Release/gee_editor/*.ilk
+          if-no-files-found: error
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: Editor-Screenshot
+          path: build/Preview.png
+          if-no-files-found: error
