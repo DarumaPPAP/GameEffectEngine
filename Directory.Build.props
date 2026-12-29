@@ -1,5 +1,5 @@
 <Project>
-  <PropertyGroup Condition="'$(MSBuildProjectName)' == 'gee_core' Or '$(MSBuildProjectName)' == 'gee_persistence' Or '$(MSBuildProjectName)' == 'gee_editing' Or '$(MSBuildProjectName)' == 'gee_application' Or '$(MSBuildProjectName)' == 'gee_simulation' Or '$(MSBuildProjectName)' == 'gee_tests'">
+  <PropertyGroup Condition="'$(MSBuildProjectName)' == 'gee_core' Or '$(MSBuildProjectName)' == 'gee_persistence' Or '$(MSBuildProjectName)' == 'gee_editing' Or '$(MSBuildProjectName)' == 'gee_application' Or '$(MSBuildProjectName)' == 'gee_simulation' Or '$(MSBuildProjectName)' == 'gee_tests' Or '$(MSBuildProjectName)' == 'gee_editor'">
     <GeeRoot>$(MSBuildThisFileDirectory)</GeeRoot>
     <OutDir>$(GeeRoot)build\bin\$(Platform)\$(Configuration)\$(MSBuildProjectName)\</OutDir>
     <IntDir>$(GeeRoot)build\obj\$(Platform)\$(Configuration)\$(MSBuildProjectName)\</IntDir>

@@ -31,3 +31,8 @@ M1a の作品入出力に、[M1b の共通編集](design/architecture/editor-app
 各段階で対象コミット、実行環境、入力、期待値、実際の結果、ログまたはキャプチャ、未達項目を残す。自動試験の成功と実機操作の結果を別に記録する。性能目標と既定APIはM3の基準計測とM6〜M7の高負荷作例から提案し、M8前に判断する。未検証を合格に繰り上げない。
 
 Editor完成後に限り、Unity 6・URP・Windowsで[専用ランタイムとVFX Graph変換](design/architecture/boundaries.md)を比較する。Shurikenは使用しない。Unreal Engine・Godotはさらに後続。いずれも制作の正本と操作体系を変更しない。
+
+
+### UI の先行確認
+
+M1 の編集と時刻評価を使い、M2 完了前に [Windows Editor 先行版](../Source/Editor/README.md)で配置・入力・保存を確認する。Qt の依存を Editor ターゲットに限定し、簡易表示は M2 の GPU 経路と交換する。正式な GUI 選定と M3 の統合条件は維持する。
