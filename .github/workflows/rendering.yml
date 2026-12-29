@@ -1,0 +1,51 @@
+name: M2 rendering
+on:
+  pull_request:
+    paths:
+      - "Tests/Rendering/**"
+      - "Source/Rendering/**"
+      - "Source/Core/**"
+      - "Source/Simulation/**"
+      - ".github/workflows/rendering.yml"
+      - "validation/editor-stack/CMakeLists.txt"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-2025-vs2026
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: DiligentGraphics/DiligentCore
+          ref: 1c36f1a32231c13ca4020b4caff2d7188c5813bc
+          path: validation/editor-stack/deps/DiligentCore
+          submodules: recursive
+          persist-credentials: false
+      - uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830
+        id: sdk
+        with:
+          path: build/engines
+          key: m2-v145-release-1c36f1a-${{ hashFiles('validation/editor-stack/CMakeLists.txt') }}
+      - name: Build external engines
+        if: steps.sdk.outputs.cache-hit != 'true'
+        shell: pwsh
+        run: |
+          cmake -S validation/editor-stack -B build/sdk -G "Visual Studio 18 2026" -A x64 -T v145 -DPROBE_RHI=ON
+          if ($LASTEXITCODE) { exit 1 }
+          cmake --build build/sdk --config Release --parallel 4 --target Diligent-GraphicsEngineD3D11-shared Diligent-GraphicsEngineD3D12-shared Diligent-GraphicsEngineVk-shared
+          if ($LASTEXITCODE) { exit 1 }
+          New-Item build/engines -ItemType Directory -Force
+          $dll = @(Get-ChildItem build/sdk -Recurse -Filter 'GraphicsEngine*_64r.dll')
+          if ($dll.Count -ne 3) { throw 'Expected three backend DLLs' }
+          $dll | Copy-Item -Destination build/engines
+          Get-FileHash build/engines/*.dll
+      - uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830
+        if: steps.sdk.outputs.cache-hit != 'true'
+        with:
+          path: build/engines
+          key: ${{ steps.sdk.outputs.cache-primary-key }}
