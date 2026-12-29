@@ -1,0 +1,66 @@
+name: Windows product
+on:
+  pull_request:
+    paths:
+      - "GameEffectEngine.slnx"
+      - "Directory.Build.props"
+      - "Source/**"
+      - "Tests/**"
+      - "ThirdParty/**"
+      - "docs/design/effect-data/**"
+      - ".github/workflows/product-windows.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  product:
+    runs-on: windows-2025-vs2026
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        configuration: [Debug, Release]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Build and check native compiler options
+        shell: pwsh
+        run: |
+          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          $msbuild = & $vswhere -latest -products '*' -version '[18.0,19.0)' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -find 'MSBuild\Current\Bin\amd64\MSBuild.exe'
+          if (!$msbuild) { throw 'VS 2026 MSBuild missing' }
+          $vcvars = & $vswhere -latest -products '*' -version '[18.0,19.0)' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -find 'VC\Auxiliary\Build\vcvars64.bat'
+          "VCVARS=$vcvars" >> $env:GITHUB_ENV
+          & $msbuild -version
+          & $msbuild GameEffectEngine.slnx /m /t:Rebuild /p:Platform=x64 /p:Configuration=${{ matrix.configuration }} /v:detailed *> product.log
+          if ($LASTEXITCODE) { Get-Content product.log -Tail 120; throw 'Build failed' }
+          $commands = (Select-String -Path product.log -Pattern 'CL\.exe /c ').Line
+          $commands
+          foreach ($project in 'gee_core','gee_persistence','gee_tests') {
+            $cpp = $commands | Where-Object { $_.Contains($project) -and $_.Contains('/TP') }
+            if (!$cpp) { throw "Missing C++ command for $project" }
+            foreach ($line in $cpp) {
+              if ($line -notmatch '/std:c\+\+23 ' -or $line -match '/std:c\+\+(latest|23preview)' -or !$line.Contains('/utf-8') -or !$line.Contains('/Zc:__cplusplus')) { throw "C++23 settings: $project" }
+            }
+          }
+          $c = $commands | Where-Object { $_.Contains('yyjson.c') }
+          if (!$c -or $c -notmatch '/TC ' -or $c -match '/std:c\+\+|/Zc:__cplusplus') { throw 'Unexpected yyjson flags' }
+      - name: Run headless tests
+        shell: pwsh
+        run: |
+          & ".\build\bin\x64\${{ matrix.configuration }}\gee_tests\gee_tests.exe"
+          if ($LASTEXITCODE) { throw 'Product tests failed' }
+      - name: Check replacement and backup recovery
+        if: matrix.configuration == 'Debug'
+        shell: cmd
+        run: |
+          call "%VCVARS%" || exit /b 1
+          mkdir build\boundary || exit /b 1
+          set "FLAGS=/nologo /std:c++23 /MDd /EHsc /utf-8 /Zc:__cplusplus /W4 /ISource\Core\Public /ISource\Persistence\Public"
+          cl %FLAGS% /c /ITests\Persistence /FIReplacementBoundary.h Source\Persistence\Private\WindowsFileReplacement.cpp /Fobuild\boundary\Replacement.obj || exit /b 1
+          cl %FLAGS% /DGEE_TEST_REPLACEMENT_BOUNDARY /Fobuild\boundary\ /Febuild\boundary\tests.exe ^
+            Tests\TestMain.cpp Tests\Core\DocumentValidationTests.cpp Tests\Persistence\DocumentIOTests.cpp ^
+            build\boundary\Replacement.obj build\bin\x64\Debug\gee_persistence\gee_persistence.lib ^
+            build\bin\x64\Debug\gee_core\gee_core.lib ole32.lib /link /DEBUG || exit /b 1
+          build\boundary\tests.exe || exit /b 1

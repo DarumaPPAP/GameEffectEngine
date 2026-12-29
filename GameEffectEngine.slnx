@@ -1,0 +1,10 @@
+<Solution>
+  <Configurations>
+    <BuildType Name="Debug" />
+    <BuildType Name="Release" />
+    <Platform Name="x64" />
+  </Configurations>
+  <Project Path="Source/Core/gee_core.vcxproj" />
+  <Project Path="Source/Persistence/gee_persistence.vcxproj" />
+  <Project Path="Tests/gee_tests.vcxproj" />
+</Solution>
