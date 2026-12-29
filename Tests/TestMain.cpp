@@ -6,6 +6,7 @@
 #include <iostream>
 #include <random>
 #include <string>
+#include <string_view>
 
 namespace GEE::Tests
 {
@@ -23,7 +24,11 @@ namespace GEE::Tests
 	}
 }
 
+#ifdef GEE_TEST_REPLACEMENT_BOUNDARY
 int main()
+#else
+int main(int Count, char** Arguments)
+#endif
 {
 	namespace FS = std::filesystem;
 	try
@@ -36,6 +41,7 @@ int main()
 		GEE::Tests::TestDocumentIO(Root);
 #ifndef GEE_TEST_REPLACEMENT_BOUNDARY
 		GEE::Tests::TestEditing(Root);
+		GEE::Tests::TestSimulation(Root, Count == 2 && std::string_view(Arguments[1]) == "--reference");
 #endif
 		FS::remove_all(Root);
 	}

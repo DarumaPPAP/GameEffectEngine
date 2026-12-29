@@ -25,4 +25,4 @@
 
 M1aの素材対応はID、相対パス、欠損・復旧、参照整合性までとする。PNG・OBJの本格的な取込と内容検証は後続に分け、未検査の条件を形式版1の検証済み範囲に含めない。
 
-[M1bの編集と履歴](../design/architecture/editor-application.md#m1b)は実装済み。時刻評価はM1cの課題。M2の描画試作とは並行可能で、M1aに描画SDKやGUIの導入を要求しない。
+[M1bの編集と履歴](../design/architecture/editor-application.md#m1b)は実装済み。[M1c の CPU 評価](../design/effects/simulation.md#m1c)と[Release 基準測定](m1-baseline.md)を追加した。M2の描画試作とは並行可能で、M1aに描画SDKやGUIの導入を要求しない。

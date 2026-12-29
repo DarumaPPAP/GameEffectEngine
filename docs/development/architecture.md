@@ -31,6 +31,8 @@ M1aではルートの `.slnx` と `Directory.Build.props` を起点に、Source/
 
 M1bで gee_editing（Coreのみ）と gee_application（Core、Editing、Persistence）を追加した。固定提案ファイルはテスト内で既存の yyjson を使って読み取る。製品での利用は引き続き Persistence 内に限定する。
 
+M1c の gee_simulation は Core だけに依存する。評価用データは変換時に値を引き取り、セッションの版や履歴とは独立する。変更後の入力の選択と再変換は呼出側が行う。[測定プログラム](../../Tests/Simulation/Benchmark.cpp)は専用の実行ファイルに分離した。
+
 ### 境界を確認する具体例
 
 - **ファイルを開く**　persistenceが入力を一時的な作品に復元し、coreで参照や値の整合性を検査する。読込成功後に呼出側が作品を交換する。構文エラーの位置は入出力層、参照先のない親IDは作品の規則として扱う。
