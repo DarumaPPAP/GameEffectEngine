@@ -1,0 +1,305 @@
+{
+  "version": 1,
+  "id": "solar-burst",
+  "name": "Solar Burst",
+  "duration": 1,
+  "fps": 60,
+  "resolution": [
+    1920,
+    1080
+  ],
+  "seed": 42,
+  "assets": [],
+  "layers": [
+    {
+      "id": "sparks",
+      "name": "火花",
+      "visible": true,
+      "start": 0.3,
+      "end": 1,
+      "transform": {
+        "position": [
+          0,
+          0,
+          0
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          0.032,
+          0.032,
+          0.032
+        ]
+      },
+      "emit": {
+        "mode": "burst",
+        "count": 96,
+        "life": [
+          0.32,
+          0.67
+        ],
+        "speed": [
+          32,
+          135
+        ],
+        "region": {
+          "kind": "point"
+        },
+        "direction": "radial",
+        "space": "world"
+      },
+      "motion": {
+        "acceleration": [
+          0,
+          0,
+          0
+        ],
+        "drag": 0,
+        "spin": [
+          0,
+          0,
+          0
+        ],
+        "amplitude": 0,
+        "frequency": 0
+      },
+      "shape": {
+        "kind": "plane",
+        "facing": "velocity",
+        "stretch": 5
+      },
+      "surface": {
+        "color": [
+          1,
+          0.48,
+          0.15
+        ],
+        "opacity": 1,
+        "emission": 1,
+        "blend": "add",
+        "uvSpeed": [
+          0,
+          0
+        ],
+        "uvSpin": 0
+      },
+      "tracks": [
+        {
+          "property": "surface.opacity",
+          "axis": "life",
+          "keys": [
+            {
+              "id": "k0",
+              "time": 0.45,
+              "value": 1,
+              "interpolation": "linear"
+            },
+            {
+              "id": "k1",
+              "time": 1,
+              "value": 0,
+              "interpolation": "linear"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "ring",
+      "name": "リング",
+      "visible": true,
+      "start": 0,
+      "end": 1,
+      "transform": {
+        "position": [
+          0,
+          0,
+          0
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      },
+      "emit": {
+        "mode": "single"
+      },
+      "motion": {
+        "acceleration": [
+          0,
+          0,
+          0
+        ],
+        "drag": 0,
+        "spin": [
+          0,
+          0,
+          0
+        ],
+        "amplitude": 0,
+        "frequency": 0
+      },
+      "shape": {
+        "kind": "ring",
+        "radius": 0.1,
+        "width": 0.012,
+        "angle": 360,
+        "trim": [
+          0,
+          1
+        ],
+        "copies": 1
+      },
+      "surface": {
+        "color": [
+          1,
+          0.55,
+          0.24
+        ],
+        "opacity": 1,
+        "emission": 1,
+        "blend": "add",
+        "uvSpeed": [
+          0,
+          0
+        ],
+        "uvSpin": 0
+      },
+      "tracks": [
+        {
+          "property": "shape.radius",
+          "axis": "seconds",
+          "keys": [
+            {
+              "id": "k0",
+              "time": 0,
+              "value": 0.1,
+              "interpolation": "linear"
+            },
+            {
+              "id": "k1",
+              "time": 1,
+              "value": 2.3,
+              "interpolation": "linear"
+            }
+          ]
+        },
+        {
+          "property": "surface.opacity",
+          "axis": "seconds",
+          "keys": [
+            {
+              "id": "a",
+              "time": 0.38,
+              "value": 0.95,
+              "interpolation": "linear"
+            },
+            {
+              "id": "b",
+              "time": 0.86,
+              "value": 0,
+              "interpolation": "linear"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "flash",
+      "name": "閃光",
+      "visible": true,
+      "start": 0.3,
+      "end": 0.65,
+      "transform": {
+        "position": [
+          0,
+          0,
+          0
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      },
+      "emit": {
+        "mode": "single"
+      },
+      "motion": {
+        "acceleration": [
+          0,
+          0,
+          0
+        ],
+        "drag": 0,
+        "spin": [
+          0,
+          0,
+          0
+        ],
+        "amplitude": 0,
+        "frequency": 0
+      },
+      "shape": {
+        "kind": "circle",
+        "radius": 0.28,
+        "width": 0.01,
+        "angle": 360,
+        "trim": [
+          0,
+          1
+        ],
+        "copies": 1
+      },
+      "surface": {
+        "color": [
+          1,
+          0.78,
+          0.42
+        ],
+        "opacity": 1,
+        "emission": 1,
+        "blend": "add",
+        "uvSpeed": [
+          0,
+          0
+        ],
+        "uvSpin": 0
+      },
+      "tracks": [
+        {
+          "property": "surface.opacity",
+          "axis": "life",
+          "keys": [
+            {
+              "id": "a",
+              "time": 0,
+              "value": 1,
+              "interpolation": "linear"
+            },
+            {
+              "id": "b",
+              "time": 1,
+              "value": 0,
+              "interpolation": "linear"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,77 @@
+<Project DefaultTargets="Build" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <ItemGroup Label="ProjectConfigurations">
+    <ProjectConfiguration Include="Debug|x64">
+      <Configuration>Debug</Configuration>
+      <Platform>x64</Platform>
+    </ProjectConfiguration>
+    <ProjectConfiguration Include="Release|x64">
+      <Configuration>Release</Configuration>
+      <Platform>x64</Platform>
+    </ProjectConfiguration>
+  </ItemGroup>
+  <PropertyGroup Label="Globals">
+    <ProjectGuid>{C8E8AC21-1D81-4308-85C5-E73AE5FA7006}</ProjectGuid>
+    <WindowsTargetPlatformVersion>10.0</WindowsTargetPlatformVersion>
+  </PropertyGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.Default.props" />
+  <PropertyGroup Label="Configuration">
+    <ConfigurationType>Application</ConfigurationType>
+    <PlatformToolset>v145</PlatformToolset>
+    <UseDebugLibraries Condition="'$(Configuration)' == 'Debug'">true</UseDebugLibraries>
+    <UseDebugLibraries Condition="'$(Configuration)' == 'Release'">false</UseDebugLibraries>
+  </PropertyGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.props" />
+  <PropertyGroup>
+    <TargetName>GameEffectEngineEditor</TargetName>
+    <QtSuffix Condition="'$(Configuration)'=='Debug'">d</QtSuffix>
+    <LocalDebuggerWorkingDirectory>$(GeeRoot)</LocalDebuggerWorkingDirectory>
+  </PropertyGroup>
+  <ItemDefinitionGroup>
+    <ClCompile>
+      <AdditionalIncludeDirectories>$(GeeRoot)Source\Core\Public;$(GeeRoot)Source\Persistence\Public;$(GeeRoot)Source\Editing\Public;$(GeeRoot)Source\Application\Public;$(QTDIR)\include;$(QTDIR)\include\QtWidgets;$(QTDIR)\include\QtCore;$(QTDIR)\include\QtGui;$(GeeRoot)Source\Simulation\Public;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <PreprocessorDefinitions Condition="'$(GeeSmoke)'=='true'">GEE_SMOKE;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <PreprocessorDefinitions>QT_NO_KEYWORDS;NOMINMAX;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+    </ClCompile>
+    <Link>
+      <SubSystem>Windows</SubSystem>
+      <EntryPointSymbol>mainCRTStartup</EntryPointSymbol>
+      <AdditionalLibraryDirectories>$(QTDIR)\lib;%(AdditionalLibraryDirectories)</AdditionalLibraryDirectories>
+      <AdditionalDependencies>Qt6Widgets$(QtSuffix).lib;Qt6Gui$(QtSuffix).lib;Qt6Core$(QtSuffix).lib;%(AdditionalDependencies)</AdditionalDependencies>
+    </Link>
+  </ItemDefinitionGroup>
+  <ItemGroup>
+    <ClCompile Include="Private\Editor.cpp" />
+    <ClCompile Include="Private\Composition.cpp" />
+    <ClInclude Include="Private\Composition.h" />
+    <ClCompile Include="..\..\Tests\Editor\Smoke.cpp" Condition="'$(GeeSmoke)'=='true'" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\Core\gee_core.vcxproj">
+      <Project>{C8E8AC21-1D81-4308-85C5-E73AE5FA7000}</Project>
+    </ProjectReference>
+    <ProjectReference Include="..\Persistence\gee_persistence.vcxproj">
+      <Project>{C8E8AC21-1D81-4308-85C5-E73AE5FA7001}</Project>
+    </ProjectReference>
+    <ProjectReference Include="..\Editing\gee_editing.vcxproj">
+      <Project>{C8E8AC21-1D81-4308-85C5-E73AE5FA7003}</Project>
+    </ProjectReference>
+    <ProjectReference Include="..\Application\gee_application.vcxproj">
+      <Project>{C8E8AC21-1D81-4308-85C5-E73AE5FA7004}</Project>
+    </ProjectReference>
+    <ProjectReference Include="..\Simulation\gee_simulation.vcxproj">
+      <Project>{C8E8AC21-1D81-4308-85C5-E73AE5FA7005}</Project>
+    </ProjectReference>
+  </ItemGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
+  <Target Name="CheckQt" BeforeTargets="PrepareForBuild">
+    <Error Condition="!Exists('$(QTDIR)\lib\Qt6Widgets$(QtSuffix).lib')" Text="Set QTDIR to the Qt 6 MSVC x64 kit directory." />
+  </Target>
+  <Target Name="StageEditor" AfterTargets="Build">
+    <ItemGroup>
+      <QtLibrary Include="$(QTDIR)\bin\Qt6Core$(QtSuffix).dll;$(QTDIR)\bin\Qt6Gui$(QtSuffix).dll;$(QTDIR)\bin\Qt6Widgets$(QtSuffix).dll" />
+      <QtPlatform Include="$(QTDIR)\plugins\platforms\qwindows$(QtSuffix).dll;$(QTDIR)\plugins\platforms\qoffscreen$(QtSuffix).dll" />
+    </ItemGroup>
+    <Copy SourceFiles="@(QtLibrary);SolarBurst.gee.json" DestinationFolder="$(OutDir)" SkipUnchangedFiles="true" />
+    <Copy SourceFiles="@(QtPlatform)" DestinationFolder="$(OutDir)platforms\" SkipUnchangedFiles="true" />
+  </Target>
+</Project>

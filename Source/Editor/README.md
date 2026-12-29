@@ -1,0 +1,28 @@
+# GameEffectEngine Editor 先行版
+
+Windows x64。ZIP を空のフォルダへ全展開し、GameEffectEngineEditor.exe を起動する。DLL、platforms、SolarBurst.gee.json は同じ配置を維持する。署名なしの開発用ビルド。
+
+- 起動時は Solar Burst の火花を選択。Space で再生・停止し、時間軸の青いハンドルで移動する。下の行で層を選び、右で名前、表示、ロック、一括発生数、発光、RGB の基準値を変更する。キー付きの値は再生時にキーが優先される。
+- 左のプリセットを押すと選択行の上に作例の層を追加する。短い作品で時間範囲が合わない場合は追加を拒否する。Ctrl+Z と Ctrl+Y で履歴を移動する。
+- 「発生数を半分にする」は通信しない固定提案。未採用の状態で候補を確認し、適用または破棄する。保存対象は確定済みの値だけ。
+- 最初の保存は新規ファイルに行う。既存作品は「開く」から読み込む。別名保存は新しいパス専用。外部素材の複製は行わない。
+- これは UI 操作確認用。CPU 評価の正面表示を QPainter で近似し、円・リングと速度方向の平面を中心に表示する。画像・マスク、3D、正確な合成や GPU 描画の評価には使わない。10万候補を超えるフレームは表示を中止する。AI 接続・カーブ編集・ノード画面は未実装。
+
+## 開発環境
+
+Visual Studio 2026、MSVC v145、x64、C++23、Qt Base 6.12.1 MSVC 2022 x64 キット。QTDIR を bin、include、lib、plugins の親に設定する。VS 開発者コマンドプロンプトでリポジトリのルートから以下を実行する。
+
+```bat
+msbuild Source\Editor\gee_editor.vcxproj /m /p:Platform=x64 /p:Configuration=Release
+build\bin\x64\Release\gee_editor\GameEffectEngineEditor.exe
+```
+
+Qt が不要な既存の GameEffectEngine.slnx はそのまま利用できる。Editor は独立した MSBuild ターゲット。CI のみ /p:GeeSmoke=true を指定して --smoke-test で画面の撮影、ロック、編集、提案、Undo、Redo を確認する。IME、実機 DPI、Dock 再接続、実 GPU は別途確認する。
+
+## 同梱物
+
+Qt Core、Gui、Widgets、プラットフォームプラグインは Qt Group と貢献者の著作物。Qt Base 6.12.1 を変更せず動的リンクする。LGPL v3 に基づきライブラリを交換できる。変更のデバッグのためのリバースエンジニアリングを妨げない。ライセンス本文は LGPL-3.0-only.txt と GPL-3.0-only.txt を参照。
+
+- [Qt Base 6.12.1 対応ソースと第三者告知](https://github.com/qt/qtbase/tree/5af1a37e31a869cd6eb8a73d82e2c71a450e6634)
+- [Qt のソース配布](https://download.qt.io/archive/qt/6.12/6.12.1/submodules/)
+- yyjson は MIT。yyjson-LICENSE.txt を参照。Visual C++ ランタイムは Microsoft の再頒布用 DLL を使用。
