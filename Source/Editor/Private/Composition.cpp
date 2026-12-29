@@ -55,6 +55,12 @@ namespace GEE::Editor
 		update();
 	}
 
+	void FComposition::SetZoom(double Scale)
+	{
+		Zoom = Scale;
+		update();
+	}
+
 	void FComposition::SetGrid(bool bEnabled)
 	{
 		bGrid = bEnabled;
@@ -71,7 +77,7 @@ namespace GEE::Editor
 			Painter.drawText(rect(), Qt::AlignCenter | Qt::TextWordWrap, ErrorText);
 			return;
 		}
-		const double Height = std::min(height() - 24., (width() - 24.) / Aspect);
+		const double Height = Zoom * std::min(height() - 24., (width() - 24.) / Aspect);
 		if (Height <= 0 || !Compiled)
 		{
 			return;

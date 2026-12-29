@@ -15,6 +15,9 @@
 #include <QAbstractButton>
 #include <QPixmap>
 #include <QIcon>
+#include <QComboBox>
+#include <QRadialGradient>
+#include <QPalette>
 #include <QList>
 #include <QPolygon>
 #include <QScrollArea>
@@ -77,6 +80,53 @@ namespace GEE::Editor
 
 	namespace
 	{
+		QIcon PresetIcon(const FEffectLayer& Layer)
+		{
+			QPixmap Image(56, 56);
+			Image.setDevicePixelRatio(2);
+			Image.fill(QColor("#171a20"));
+			QPainter Painter(&Image);
+			Painter.setRenderHint(QPainter::Antialiasing);
+			Painter.translate(14, 14);
+			const FArcShape* Arc = std::get_if<FArcShape>(&Layer.Shape);
+			if (!Arc)
+			{
+				Painter.setPen(QPen(QColor("#ffb76e"), 1.4));
+				for (int I = 0; I < 12; ++I)
+				{
+					Painter.drawLine(0, 3, 0, I % 2 ? 7 : 11);
+					Painter.rotate(30);
+				}
+			}
+			else if (Arc->Kind == EArcKind::Ring)
+			{
+				Painter.setPen(QPen(QColor("#86caff"), 1.5));
+				Painter.drawEllipse(QPointF(), 9., 9.);
+			}
+			else
+			{
+				QRadialGradient Light(0, 0, 12);
+				Light.setColorAt(0, QColor("#fff5fe"));
+				Light.setColorAt(.36, QColor("#cb98ff"));
+				Light.setColorAt(1, Qt::transparent);
+				Painter.setBrush(Light);
+				Painter.setPen(Qt::NoPen);
+				Painter.drawEllipse(QPointF(), 12., 12.);
+			}
+			Painter.end();
+			return QIcon(Image);
+		}
+
+		QIcon MediaIcon(QStyle::StandardPixmap Symbol)
+		{
+			QPixmap Image = QApplication::style()->standardIcon(Symbol).pixmap(32, 32);
+			QPainter Painter(&Image);
+			Painter.setCompositionMode(QPainter::CompositionMode_SourceIn);
+			Painter.fillRect(Image.rect(), QColor("#92caff"));
+			Painter.end();
+			return QIcon(Image);
+		}
+
 		QString FailureText(const FLocalization& Strings, EDocumentError Code)
 		{
 			switch (Code)
@@ -204,13 +254,14 @@ namespace GEE::Editor
 				Tools->addAction(Undo);
 				Tools->addAction(Redo);
 				Tools->addSeparator();
-				BindText(Tools->addAction(style()->standardIcon(QStyle::SP_MediaSkipBackward), QString(),
+				BindText(Tools->addAction(MediaIcon(QStyle::SP_MediaSkipBackward), QString(),
 				    this, [this]() { Step(-1); }), "Previous");
 				Play = Tools->addAction(QString(), this, &FEditor::Toggle);
 				Play->setShortcut(QKeySequence(Qt::Key_Space));
-				BindText(Tools->addAction(style()->standardIcon(QStyle::SP_MediaSkipForward), QString(),
+				BindText(Tools->addAction(MediaIcon(QStyle::SP_MediaSkipForward), QString(),
 				    this, [this]() { Step(1); }), "Next");
 				QWidget* Spacer = new QWidget;
+				Spacer->setStyleSheet("background: transparent;");
 				Spacer->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Preferred);
 				Tools->addWidget(Spacer);
 				QLabel* Workspace = BindText(new QLabel, "Standard");
@@ -227,6 +278,17 @@ namespace GEE::Editor
 				Grid->setChecked(true);
 				connect(Grid, &QCheckBox::toggled, Canvas, &FComposition::SetGrid);
 				Footer->addWidget(Grid);
+				QComboBox* Zoom = new QComboBox;
+				for (int Percent : {50, 75, 100, 150, 200})
+				{
+					Zoom->addItem(QString::number(Percent) + "%", Percent);
+				}
+				Zoom->setCurrentIndex(2);
+				connect(Zoom, &QComboBox::currentIndexChanged, this, [this, Zoom](int Index)
+				{
+					Canvas->SetZoom(Zoom->itemData(Index).toDouble() / 100.);
+				});
+				Footer->addWidget(Zoom);
 				Footer->addStretch();
 				Footer->addWidget(BindText(new QLabel, "Front"));
 				Footer->addWidget(BindText(new QLabel, "Preview"));
@@ -283,8 +345,14 @@ namespace GEE::Editor
 			T* BindText(T* Object, const QString& Key, const char* Property = "text")
 			{
 				Captions.append(FCaption{Object, Key, Property});
-				Object->setProperty(Property, Strings.Text(Key));
+				Object->setProperty(Property, CaptionText(Object, Key));
 				return Object;
+			}
+
+			QString CaptionText(QObject* Object, const QString& Key) const
+			{
+				// ドック見出しとウィンドウメニューでアクセスキー記号を二重化する。
+				return qobject_cast<QDockWidget*>(Object) ? Strings.Text(Key).replace("&", "&&") : Strings.Text(Key);
 			}
 
 			void ApplyLanguage()
@@ -297,14 +365,14 @@ namespace GEE::Editor
 				PendingLanguage.reset();
 				for (const FCaption& Entry : Captions)
 				{
-					Entry.Object->setProperty(Entry.Property, Strings.Text(Entry.Key));
+					Entry.Object->setProperty(Entry.Property, CaptionText(Entry.Object, Entry.Key));
 				}
 				UpdatePlay();
 				UpdateLabels();
 				UpdateProposal();
 				FilterPresets();
 				Canvas->SetErrorText(Strings.Text("PreviewError"));
-				if (!statusBar()->currentMessage().isEmpty())
+				if (!StatusKey.isEmpty() && !statusBar()->currentMessage().isEmpty())
 				{
 					statusBar()->showMessage(Strings.Text(StatusKey), 3000);
 				}
@@ -367,7 +435,8 @@ namespace GEE::Editor
 					{
 						Add->setText(QString::fromStdString(Layer.Name));
 					}
-					Add->setIcon(style()->standardIcon(QStyle::SP_FileIcon));
+					Add->setIcon(PresetIcon(Layer));
+					Add->setIconSize(QSize(28, 28));
 					PresetButtons.append(Add);
 					Library->addWidget(Add);
 					connect(Add, &QPushButton::clicked, this, [this, &Layer]()
@@ -400,20 +469,42 @@ namespace GEE::Editor
 				Scroll->setWidget(Body);
 				QFormLayout* Form = new QFormLayout(Body);
 				Form->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
-				Form->setVerticalSpacing(5);
+				Form->setVerticalSpacing(3);
+				Form->setContentsMargins(7, 5, 7, 5);
 				Form->addRow(BindText(new QLabel, "Layer"), Name);
 				Form->addRow(BindText(Visible, "Visible"), BindText(Locked, "Lock"));
-				QLabel* Emission = BindText(new QLabel, "Emission");
+				QToolButton* Emission = BindText(new QToolButton, "Emission");
 				Emission->setObjectName("Section");
 				Form->addRow(Emission);
 				Form->addRow(BindText(new QLabel, "Count"), Count);
-				QLabel* Surface = BindText(new QLabel, "Surface");
+				QToolButton* Surface = BindText(new QToolButton, "Surface");
 				Surface->setObjectName("Section");
 				Form->addRow(Surface);
 				Form->addRow(BindText(new QLabel, "Intensity"), Intensity);
 				Form->addRow(BindText(new QLabel, "Red"), Red);
 				Form->addRow(BindText(new QLabel, "Green"), Green);
 				Form->addRow(BindText(new QLabel, "Blue"), Blue);
+				for (QToolButton* Section : {Emission, Surface})
+				{
+					Section->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
+					Section->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Preferred);
+					Section->setCheckable(true);
+					Section->setChecked(true);
+					Section->setArrowType(Qt::DownArrow);
+					connect(Section, &QToolButton::toggled, Form, [this, Section, Form, Emission](bool bExpanded)
+					{
+						Section->setArrowType(bExpanded ? Qt::DownArrow : Qt::RightArrow);
+						if (Section == Emission)
+						{
+							Form->setRowVisible(Count, bExpanded);
+							return;
+						}
+						for (QDoubleSpinBox* Field : {Intensity, Red, Green, Blue})
+						{
+							Form->setRowVisible(Field, bExpanded);
+						}
+					});
+				}
 				Name->setObjectName("LayerName");
 				Count->setObjectName("BurstCount");
 				Locked->setObjectName("Lock");
@@ -452,6 +543,8 @@ namespace GEE::Editor
 				Bind(Green, "surface.color.g");
 				Bind(Blue, "surface.color.b");
 				QVBoxLayout* Assistant = new QVBoxLayout(Panel("Assistant", Qt::RightDockWidgetArea, 282));
+				Assistant->setSpacing(4);
+				Assistant->setContentsMargins(8, 4, 8, 6);
 				Assistant->addWidget(BindText(new QLabel, "Offline"));
 				Assistant->addWidget(Proposal);
 				Proposal->setTextFormat(Qt::PlainText);
@@ -719,7 +812,7 @@ namespace GEE::Editor
 			void UpdatePlay()
 			{
 				Play->setText(Strings.Text(Timer.isActive() ? "Pause" : "Play"));
-				Play->setIcon(style()->standardIcon(Timer.isActive() ? QStyle::SP_MediaPause : QStyle::SP_MediaPlay));
+				Play->setIcon(MediaIcon(Timer.isActive() ? QStyle::SP_MediaPause : QStyle::SP_MediaPlay));
 			}
 
 			void Stop()
@@ -894,6 +987,13 @@ namespace GEE::Editor
 int main(int Count, char** Arguments)
 {
 	QApplication App(Count, Arguments);
+	App.setStyle("Fusion");
+	QPalette Palette = App.palette();
+	Palette.setColor(QPalette::ButtonText, QColor("#d4d7de"));
+	Palette.setColor(QPalette::Text, QColor("#d4d7de"));
+	Palette.setColor(QPalette::WindowText, QColor("#d4d7de"));
+	Palette.setColor(QPalette::Button, QColor("#353741"));
+	App.setPalette(Palette);
 	App.setOrganizationName("GameEffectEngine");
 	App.setApplicationName("GameEffectEngine");
 #ifdef GEE_SMOKE
@@ -903,7 +1003,6 @@ int main(int Count, char** Arguments)
 		QSettings().setValue("DisplayLanguage", "ja-JP");
 	}
 #endif
-	App.setStyle("Fusion");
 	// Windows に日本語の追加フォントがない場合も、同梱書体で表示する。
 	const QString FontPath = QApplication::applicationDirPath() + "/BIZUDPGothic-Regular.ttf";
 	if (QFileInfo::exists(FontPath))
@@ -923,15 +1022,15 @@ int main(int Count, char** Arguments)
 		QToolBar::separator { width: 1px; background: #444751; margin: 4px; }
 		QLabel#Brand, QLabel#ProjectName { color: #92caff; font-size: 16px; }
 		QLabel#Workspace { color: #8fc6ff; border-bottom: 2px solid #8fc6ff; padding: 5px 20px; }
-		QLabel#Section { color: #e4e6ec; background: #32353d; padding: 4px 8px; }
+		QToolButton#Section { color: #e4e6ec; background: #32353d; padding: 1px 4px; border: none; }
 		QLabel#Time { font-family: Consolas; color: #70bcff; font-size: 15px; }
 		QLabel#Proposal { color: #93cfff; }
 		QPushButton { background: #383b44; padding: 5px 9px; border-radius: 3px; }
-		QPushButton#Preset { text-align: left; background: #2c2f36; padding: 7px; }
+		QPushButton#Preset { text-align: left; background: #2c2f36; padding: 3px 7px; }
 		QPushButton#Accept:enabled { background: #216db3; color: white; }
 		QToolButton:hover, QPushButton:hover, QPushButton#Preset:hover, QMenu::item:selected, QMenuBar::item:selected { background: #375675; }
 		QPushButton:disabled, QDoubleSpinBox:disabled { color: #818690; background: #2b2c32; }
-		QLineEdit, QDoubleSpinBox { background: #191b20; color: #80c6ff; padding: 3px; border: 1px solid #393c44; }
+		QComboBox, QLineEdit, QDoubleSpinBox { background: #191b20; color: #80c6ff; padding: 3px; border: 1px solid #393c44; }
 		QLineEdit:focus, QDoubleSpinBox:focus { border-color: #67baff; }
 		QTableWidget { border: 0; background: #202126; alternate-background-color: #272930; selection-background-color: #354c63; selection-color: #fff; }
 		QTableWidget::item:selected { color: white; background: #354c63; }

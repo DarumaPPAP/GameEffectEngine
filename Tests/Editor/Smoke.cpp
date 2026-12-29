@@ -16,6 +16,7 @@ namespace GEE::Editor
 	// CIで実際の入力部品を操作し、単体テストでは見えない接続ミスを検出する。
 	int RunSmokeTest(QMainWindow& Window)
 	{
+		Window.resize(1440, 900);
 		QApplication::processEvents();
 		QDoubleSpinBox* Count = Window.findChild<QDoubleSpinBox*>("BurstCount");
 		QSlider* Seek = Window.findChild<QSlider*>("Seek");
