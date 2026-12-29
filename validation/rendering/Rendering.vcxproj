@@ -18,6 +18,7 @@
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.props" />
   <PropertyGroup>
     <RootDirGee>$(MSBuildProjectDirectory)\..\..\</RootDirGee>
+    <CaptureDefine Condition="Exists('$(RootDirGee)build\capture\renderdoc_app.h')">GEE_RENDERDOC;</CaptureDefine>
     <OutDir>$(RootDirGee)build\rendering\</OutDir>
     <IntDir>$(RootDirGee)build\obj\rendering\</IntDir>
   </PropertyGroup>
@@ -25,8 +26,8 @@
     <ClCompile>
       <LanguageStandard>stdcpp23</LanguageStandard>
       <AdditionalOptions>/utf-8 /Zc:__cplusplus %(AdditionalOptions)</AdditionalOptions>
-      <PreprocessorDefinitions>PLATFORM_WIN32=1;DILIGENT_D3D11_SHARED=1;DILIGENT_D3D12_SHARED=1;DILIGENT_VK_SHARED=1;NOMINMAX;WIN32_LEAN_AND_MEAN;%(PreprocessorDefinitions)</PreprocessorDefinitions>
-      <AdditionalIncludeDirectories>$(RootDirGee)Source\Core\Public;$(RootDirGee)Source\Simulation\Public;$(RootDirGee)validation\editor-stack\deps\DiligentCore;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <PreprocessorDefinitions>$(CaptureDefine)PLATFORM_WIN32=1;DILIGENT_D3D11_SHARED=1;DILIGENT_D3D12_SHARED=1;DILIGENT_VK_SHARED=1;NOMINMAX;WIN32_LEAN_AND_MEAN;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <AdditionalIncludeDirectories>$(RootDirGee)build\capture;$(RootDirGee)Source\Core\Public;$(RootDirGee)Source\Simulation\Public;$(RootDirGee)validation\editor-stack\deps\DiligentCore;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <RuntimeLibrary>MultiThreadedDLL</RuntimeLibrary>
       <ExceptionHandling>Sync</ExceptionHandling>
       <Optimization>MaxSpeed</Optimization>
@@ -39,6 +40,8 @@
   <ItemGroup>
     <ClCompile Include="Rendering.cpp" />
     <ClCompile Include="Probe.cpp" />
+    <ClCompile Include="Measurement.cpp" />
+    <ClInclude Include="Measurement.h" />
     <ClInclude Include="Probe.h" />
     <None Include="Burst.hlsl" />
     <ProjectReference Include="..\..\Source\Simulation\gee_simulation.vcxproj">

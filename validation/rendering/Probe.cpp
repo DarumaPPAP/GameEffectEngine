@@ -1,4 +1,5 @@
-#include "Probe.h"
+#include "Measurement.h"
+#include <utility>
 #include "Graphics/GraphicsEngine/interface/ShaderResourceVariable.h"
 #include "Graphics/GraphicsEngine/interface/TextureView.h"
 #include "Graphics/GraphicsEngine/interface/BufferView.h"
@@ -200,7 +201,63 @@ namespace GEE::Rendering
         }
     }
 
-    bool Verify(IRenderDevice* Device, IDeviceContext* Context, ISwapChain* Chain)
+    bool MeasureCpu(unsigned Samples)
+    {
+        using namespace Core;
+        for (const std::string_view Case : {"burst", "variable", "rate", "follow", "depth1", "depth5", "depth10"})
+        {
+            FEffectDocument Document = Fixture(Capacity, Case == "variable", 42);
+            auto& Emit = std::get<FBurstEmission>(Document.Layers.front().Emission);
+            if (Case == "rate")
+            {
+                Document.Layers.front().Emission = FRateEmission{250000, Emit.Region, Emit.LifeSeconds,
+                    Emit.SpeedMetersPerSecond, Emit.Direction, Emit.Space};
+            }
+            else if (Case == "follow")
+            {
+                Emit.Space = EEmissionSpace::Follow;
+            }
+            const int Depth = Case == "depth1" ? 1 : Case == "depth5" ? 5 : Case == "depth10" ? 10 : 0;
+            for (int I = 0; I < Depth; ++I)
+            {
+                FEffectLayer Parent = Document.Layers.front();
+                Parent.LayerId.Value = "parent" + std::to_string(I);
+                Parent.ParentLayerId.reset();
+                Parent.Emission = FBurstEmission{0, FPointRegion{}, {.4, .4}, {0, 0}, EDirection::Up, EEmissionSpace::World};
+                Document.Layers.back().ParentLayerId = Parent.LayerId;
+                Document.Layers.push_back(std::move(Parent));
+            }
+            const auto Cpu = Simulation::FSimulation::Compile(Document);
+            if (!Cpu)
+            {
+                std::printf("CPU compile: %s\n", Cpu.error().Reason.c_str());
+                return false;
+            }
+            Simulation::FFrame Frame;
+            std::vector<double> Times;
+            for (unsigned I = 0; I < Samples + 5; ++I)
+            {
+                const auto Start = FMeasurement::FClock::now();
+                auto Result = Cpu->Evaluate(.699999999, Capacity, std::move(Frame));
+                const auto End = FMeasurement::FClock::now();
+                if (!Result || (Case != "variable" && Result->size() != Capacity))
+                {
+                    return false;
+                }
+                Frame = std::move(*Result);
+                if (I >= 5)
+                {
+                    Times.push_back(std::chrono::duration<double, std::micro>(End - Start).count());
+                }
+            }
+            std::printf("cpu_case=%s live=%zu frame_capacity_bytes=%zu\n", Case.data(), Frame.size(),
+                        Frame.capacity() * sizeof(Simulation::FElement));
+            PrintMetric("cpu", Case.data(), 699999999, "evaluate_us", Times);
+        }
+        return true;
+    }
+
+    bool Verify(IRenderDevice* Device, IDeviceContext* Context, ISwapChain* Chain, std::string_view Mode)
     {
         const Uint32 Width = Chain->GetDesc().Width;
         const Uint32 Height = Chain->GetDesc().Height;
@@ -422,27 +479,69 @@ namespace GEE::Rendering
         {
             return false;
         }
-        const auto Test = [&](Uint32 Count, Uint32 Time, bool bVariable, bool bOrder = false)
+        // 検証と同じ PSO、資源遷移、間接引数を使い、計測中はステージングにコピーしない。
+        using FTimer = FMeasurement;
+        const auto Dispatch = [&](Uint32 Count, Uint32 Time, bool bVariable, Uint32 Seed, FTimer* Timer)
         {
-            const Uint32 Seed = bVariable ? 12345 : 42;
-            const bool bOverflow = Count > Capacity;
             const Uint32 Groups = std::max(1u, (std::min(Count, Capacity) + GroupSize - 1) / GroupSize);
-            const FColor Color{.75f, .25f, .5f, 1};
-            std::printf("layer=m count=%u ns=%u variable=%d overflow=%d\n", Count, Time, bVariable, bOverflow);
-            Upload(Context, Constants, {Count, Time, 300000000, 400000000, Seed, Capacity, Uint32(bVariable), Groups}, Color);
-            CountPass.Use(Context);
-            Context->DispatchCompute(DispatchComputeAttribs{Groups, 1, 1});
-            Prefix.Use(Context);
-            Context->DispatchCompute(DispatchComputeAttribs{1, 1, 1});
-            Scatter.Use(Context);
-            Context->DispatchCompute(DispatchComputeAttribs{Groups, 1, 1});
-            Begin();
+            if (Timer)
+            {
+                Timer->Begin(Context, FTimer::Upload);
+            }
+            Upload(Context, Constants, {Count, Time, 300000000, 400000000, Seed, Capacity, Uint32(bVariable), Groups},
+                   {.75f, .25f, .5f, 1});
+            if (Timer)
+            {
+                Timer->End(Context, FTimer::Upload);
+            }
+            const auto Run = [&](FPass& Pass, Uint32 Size, unsigned Index)
+            {
+                if (Timer)
+                {
+                    Timer->Begin(Context, Index);
+                }
+                Pass.Use(Context);
+                Context->DispatchCompute(DispatchComputeAttribs{Size, 1, 1});
+                if (Timer)
+                {
+                    Timer->End(Context, Index);
+                }
+            };
+            Run(CountPass, Groups, FTimer::Count);
+            Run(Prefix, 1, FTimer::Prefix);
+            Run(Scatter, Groups, FTimer::Scatter);
+        };
+        const auto IndirectDraw = [&](bool bOrder)
+        {
             (bOrder ? Order : Burst).Use(Context);
             DrawIndirectAttribs Indirect;
             Indirect.pAttribsBuffer = Args;
             Indirect.AttribsBufferStateTransitionMode = Transition;
             Context->DrawIndirect(Indirect);
-
+        };
+        const auto Test = [&](Uint32 Count, Uint32 Time, bool bVariable, bool bOrder = false)
+        {
+            const Uint32 Seed = bVariable ? 12345 : 42;
+            const bool bOverflow = Count > Capacity;
+            std::printf("layer=m count=%u ns=%u variable=%d overflow=%d\n", Count, Time, bVariable, bOverflow);
+            const bool bCapture = Mode == "--capture" && bVariable;
+            if (bCapture && !BeginCapture())
+            {
+                return false;
+            }
+            Dispatch(Count, Time, bVariable, Seed, nullptr);
+            Begin();
+            IndirectDraw(bOrder);
+            if (bCapture)
+            {
+                Context->Flush();
+                Context->WaitForIdle();
+                if (!EndCapture())
+                {
+                    return false;
+                }
+            }
+            const FColor Color{.75f, .25f, .5f, 1};
             // 描画命令の発行後に限り、参照評価と検証用コピーを行う。
             const auto Cpu = Simulation::FSimulation::Compile(Fixture(Count, bVariable, Seed));
             if (!Cpu)
@@ -492,8 +591,124 @@ namespace GEE::Rendering
                 }
             }
         }
-        return Test(24, 299999999, false) && Test(24, 699999999, false) &&
+        if (!(Test(24, 299999999, false) && Test(24, 699999999, false) &&
             Test(Capacity, 675000000, true) && Test(Capacity + 1, 300000000, false) &&
-            Test(2, 300000000, false, true) && Test(0, 300000000, false);
+            Test(2, 300000000, false, true) && Test(0, 300000000, false)))
+        {
+            return false;
+        }
+        if (Mode != "--measure" && Mode != "--quick")
+        {
+            return true;
+        }
+        const bool bQuick = Mode == "--quick";
+        const unsigned Samples = bQuick ? 3 : 51;
+        std::printf("timing=%s samples=%u warmup=5 particle_buffer=%u group_buffers=%u\n",
+                    bQuick ? "smoke" : "hardware", Samples, Capacity * Stride, GroupCapacity * 8);
+        if (!MeasureCpu(Samples))
+        {
+            return false;
+        }
+        struct FInstance
+        {
+            float X, Y;
+            Uint32 Ordinal, Birth;
+            FColor Color;
+        };
+        static_assert(sizeof(FInstance) == Stride && offsetof(FInstance, Color) == 16);
+        std::vector<FInstance> Packed;
+        Packed.reserve(Capacity);
+        Simulation::FFrame Frame;
+        bool bComplete = true;
+        for (const Uint32 Time : {300000000u, 660000000u, 675000000u})
+        {
+            const bool bVariable = Time == 675000000;
+            const Uint32 Seed = bVariable ? 12345 : 42;
+            const auto Cpu = Simulation::FSimulation::Compile(Fixture(Capacity, bVariable, Seed));
+            if (!Cpu)
+            {
+                return false;
+            }
+            FTimer Host(Device);
+            FTimer Compute(Device);
+            for (unsigned I = 0; I < Samples + 5; ++I)
+            {
+                for (unsigned Side = 0; Side < 2; ++Side)
+                {
+                    // 交互に先行経路を変える。両経路で描画先、時刻、色と頂点処理を共有。
+                    const bool bCompute = (I + Side) % 2 != 0;
+                    FTimer& Timer = bCompute ? Compute : Host;
+                    const auto Start = FTimer::FClock::now();
+                    if (!bCompute)
+                    {
+                        auto Result = Cpu->Evaluate(Time * 1e-9, Capacity, std::move(Frame));
+                        if (!Result || Result->empty())
+                        {
+                            return false;
+                        }
+                        Frame = std::move(*Result);
+                        Packed.clear();
+                        for (const Simulation::FElement& E : Frame)
+                        {
+                            Packed.push_back({float(E.Position[0]), float(E.Position[1]), Uint32(E.Birth.Ordinal),
+                                Uint32(E.Birth.Time), {float(E.Color[0]), float(E.Color[1]), float(E.Color[2]), float(E.Opacity)}});
+                        }
+                    }
+                    const auto Prepared = FTimer::FClock::now();
+                    const Uint32 Bytes = bCompute ? sizeof(FParameters) : Uint32(Packed.size() * Stride);
+                    if (bCompute)
+                    {
+                        Dispatch(Capacity, Time, bVariable, Seed, &Timer);
+                    }
+                    else
+                    {
+                        Timer.Begin(Context, FTimer::Upload);
+                        Context->UpdateBuffer(Particles, 0, Bytes, Packed.data(), Transition);
+                        Timer.End(Context, FTimer::Upload);
+                    }
+                    Begin();
+                    Timer.Begin(Context, FTimer::Draw);
+                    if (bCompute)
+                    {
+                        IndirectDraw(false);
+                    }
+                    else
+                    {
+                        Burst.Use(Context);
+                        Context->Draw(DrawAttribs{4, DRAW_FLAG_NONE, Uint32(Packed.size())});
+                    }
+                    Timer.End(Context, FTimer::Draw);
+                    Context->SetRenderTargets(0, nullptr, nullptr, Transition);
+                    Context->Flush();
+                    Context->FinishFrame();
+                    const auto Submitted = FTimer::FClock::now();
+                    Context->WaitForIdle();
+                    const auto Finished = FTimer::FClock::now();
+                    Timer.Collect(bCompute, I >= 5);
+                    if (I == 0)
+                    {
+                        const auto& P = Packed.front();
+                        if (!Check(P.Color, false, Uint32((1 + P.X) * Width / 2), Uint32((1 - P.Y) * Height / 2)))
+                        {
+                            return false;
+                        }
+                    }
+                    if (I >= 5)
+                    {
+                        using FUs = std::chrono::duration<double, std::micro>;
+                        Timer.PrepareUs.push_back(FUs(Prepared - Start).count());
+                        Timer.SubmitUs.push_back(FUs(Submitted - Prepared).count());
+                        Timer.WaitUs.push_back(FUs(Finished - Submitted).count());
+                        Timer.TotalUs.push_back(FUs(Finished - Start).count());
+                        Timer.UploadBytes.push_back(Bytes);
+                    }
+                }
+            }
+            bComplete &= Host.Report(false, bVariable, Time, Samples);
+            bComplete &= Compute.Report(true, bVariable, Time, Samples);
+            std::printf("live=%zu cpu_frame_bytes=%zu cpu_pack_bytes=%zu\n", Frame.size(),
+                        Frame.capacity() * sizeof(Simulation::FElement), Packed.capacity() * Stride);
+        }
+        return bComplete || bQuick;
     }
 }
