@@ -5,6 +5,6 @@
 
 namespace GEE::Rendering
 {
-	/** 画面とCPU参照を照合する。デバイスと表示先の所有者は呼出側。 */
-	bool Verify(Diligent::IRenderDevice* Device, Diligent::IDeviceContext* Context, Diligent::ISwapChain* Chain);
+    /** 画面とCPU参照を照合する。デバイスと表示先の所有者は呼出側。 */
+    bool Verify(Diligent::IRenderDevice* Device, Diligent::IDeviceContext* Context, Diligent::ISwapChain* Chain);
 }
