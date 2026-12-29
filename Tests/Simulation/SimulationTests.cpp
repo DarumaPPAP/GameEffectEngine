@@ -307,6 +307,18 @@ namespace GEE::Tests
 			Check(At(Hit, 0.5).size() == 1 && At(Hit, 0.5).front().Position[0] == 0, "Sim.World");
 			Burst.Space = EEmissionSpace::Follow;
 			Check(IsNear(At(Hit, 0.5).front().Position[0], 0.5), "Sim.FollowHiddenParent");
+			FEffectDocument Continuous = Hit;
+			Continuous.Layers[0].Emission = FRateEmission{2, FPointRegion{}, {1, 1}, {0, 0},
+			                                             EDirection::Up, EEmissionSpace::World};
+			const FFrame Moving = At(Continuous, 0.5);
+			Check(Moving.size() == 2 && IsNear(Moving[0].Position[0], 0) &&
+			          IsNear(Moving[1].Position[0], 0.5), "Sim.RateAnimatedParent");
+			Continuous.Layers[1].Tracks.clear();
+			Continuous.Layers[1].Transform.PositionMeters[0] = 3;
+			const FFrame Fixed = At(Continuous, 0.5);
+			std::get<FRateEmission>(Continuous.Layers[0].Emission).Space = EEmissionSpace::Follow;
+			Check(Fixed.size() == 2 && IsNear(Fixed[0].Position[0], 3) && Fixed == At(Continuous, 0.5),
+			      "Sim.RateStaticParent");
 			Sparks.Motion.Path = std::vector<FVector>{{1, 0, 0}, {1, 0, 0}, {3, 0, 0}, {3, 2, 0}};
 			Sparks.Motion.Progress = 0.5;
 			Check(IsNear(At(Hit, 0.5).front().Position[0], 2.5), "Sim.ArcLength");

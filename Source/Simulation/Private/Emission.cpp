@@ -79,8 +79,22 @@ namespace GEE::Simulation
 			}
 			const std::int64_t LastCycle = (LastTime - Source.Start) / Source.Period;
 			const std::int64_t FirstCycle = bSingle ? LastCycle : (FirstTime - Source.Start) / Source.Period;
+			// World の連続発生でも、発生元から根まで変形キーがなければ全粒で同じ配置を使える。
+			bool bPerBirth = false;
+			if (bWorld && Rate)
+			{
+				for (const FSource* Node = &Source; Node; Node = Node->Parent ? &Sources[*Node->Parent] : nullptr)
+				{
+					// Compile で変形曲線を先頭に並べている。
+					if (!Node->Curves.empty() && Node->Curves.front().Target <= ETarget::Scale)
+					{
+						bPerBirth = true;
+						break;
+					}
+				}
+			}
 			FPlacement Frame{};
-			if (!bWorld)
+			if (!bWorld || (Rate && !bPerBirth))
 			{
 				Frame = Placement(Index, Time);
 			}
@@ -149,7 +163,7 @@ namespace GEE::Simulation
 					{
 						continue;
 					}
-					if (bWorld && Rate)
+					if (bPerBirth)
 					{
 						Frame = Placement(Index, Birth);
 					}
