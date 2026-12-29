@@ -17,6 +17,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
+      - name: Verify editor translations
+        run: python Tests/Editor/CheckLocalization.py
       - name: Install Qt Base 6.12.1
         shell: pwsh
         run: |
@@ -59,6 +61,7 @@ jobs:
           $p = Start-Process 'build/bin/x64/Release/gee_editor/GameEffectEngine.exe' -ArgumentList '--smoke-test' -PassThru
           if (!$p.WaitForExit(45000)) { $p.Kill(); throw 'Launch timeout' }
           if ($p.ExitCode -ne 0) { throw "Editor smoke test failed ($($p.ExitCode))" }
+          Move-Item build/bin/x64/Release/gee_editor/English.png build/English.png
           Move-Item build/bin/x64/Release/gee_editor/Preview.png build/Preview.png
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
@@ -71,5 +74,7 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: Editor-Screenshot
-          path: build/Preview.png
+          path: |
+            build/Preview.png
+            build/English.png
           if-no-files-found: error

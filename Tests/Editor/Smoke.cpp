@@ -1,4 +1,7 @@
 #include <QAction>
+#include <QSettings>
+#include <QLineEdit>
+#include <QLabel>
 #include <QApplication>
 #include <QCheckBox>
 #include <QDoubleSpinBox>
@@ -30,12 +33,24 @@ namespace GEE::Editor
 		{
 			return 10;
 		}
+		QAction* English = Window.findChild<QAction*>("en-US");
+		QAction* Japanese = Window.findChild<QAction*>("ja-JP");
+		if (!English || !Japanese || !Japanese->isChecked() || Lock->text() != "ロック")
+		{
+			return 11;
+		}
 		const double Before = Count->value();
 		if (Before <= 0 || !Window.grab().save(QApplication::applicationDirPath() + "/Preview.png"))
 		{
 			return 4;
 		}
 		Lock->click();
+		English->trigger();
+		if (!Lock->isChecked() || Lock->text() != "Lock" || QSettings().value("DisplayLanguage").toString() != "en-US")
+		{
+			return 12;
+		}
+		Japanese->trigger();
 		if (Count->isEnabled() || Halve->isEnabled())
 		{
 			return 5;
@@ -48,7 +63,17 @@ namespace GEE::Editor
 		{
 			return 6;
 		}
+		const QString Title = Window.windowTitle();
+		English->trigger();
+		QApplication::processEvents();
+		if (!Accept->isEnabled() || Accept->text() != "Apply" || Seek->value() != 5000 ||
+		    Count->value() != 24 || Window.windowTitle() != Title ||
+		    !Window.grab().save(QApplication::applicationDirPath() + "/English.png"))
+		{
+			return 13;
+		}
 		Accept->click();
+		Japanese->trigger();
 		if (Count->value() != 12)
 		{
 			return 7;

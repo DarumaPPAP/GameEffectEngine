@@ -20,11 +20,11 @@ namespace GEE::Editor
 		if (Result)
 		{
 			Compiled.emplace(std::move(*Result));
-			Error.clear();
+			bError = false;
 		}
 		else
 		{
-			Error = QString::fromStdString(Result.error().Reason);
+			bError = true;
 		}
 	}
 
@@ -38,14 +38,20 @@ namespace GEE::Editor
 			if (Result)
 			{
 				Frame = std::move(*Result);
-				Error.clear();
+				bError = false;
 			}
 			else
 			{
 				Frame.clear();
-				Error = QString::fromStdString(Result.error().Reason);
+				bError = true;
 			}
 		}
+		update();
+	}
+
+	void FComposition::SetErrorText(const QString& Text)
+	{
+		ErrorText = Text;
 		update();
 	}
 
@@ -59,10 +65,10 @@ namespace GEE::Editor
 	{
 		QPainter Painter(this);
 		Painter.fillRect(rect(), QColor("#131416"));
-		if (!Error.isEmpty())
+		if (bError)
 		{
 			Painter.setPen(QColor("#ffb570"));
-			Painter.drawText(rect(), Qt::AlignCenter | Qt::TextWordWrap, Error);
+			Painter.drawText(rect(), Qt::AlignCenter | Qt::TextWordWrap, ErrorText);
 			return;
 		}
 		const double Height = std::min(height() - 24., (width() - 24.) / Aspect);

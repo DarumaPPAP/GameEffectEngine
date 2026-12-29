@@ -15,6 +15,8 @@ namespace GEE::Editor
 		void Seek(double TimeSeconds);
 		/** グリッドの表示を切り替える。 */
 		void SetGrid(bool bEnabled);
+		/** 表示言語の変更だけでは作品を再評価しない。 */
+		void SetErrorText(const QString& Text);
 
 	protected:
 		void paintEvent(QPaintEvent*) override;
@@ -22,7 +24,8 @@ namespace GEE::Editor
 	private:
 		std::optional<Simulation::FSimulation> Compiled;
 		Simulation::FFrame Frame;
-		QString Error;
+		bool bError = false;
+		QString ErrorText;
 		double Aspect = 1;
 		bool bGrid = true;
 	};
