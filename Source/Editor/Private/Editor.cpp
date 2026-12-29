@@ -258,6 +258,28 @@ namespace GEE::Editor
 						ApplyLanguage();
 					});
 				}
+#ifdef GEE_GPU_PREVIEW
+				QMenu* Graphics = BindText(Preferences->addMenu(QString()), "GraphicsApi", "title");
+				QActionGroup* ApiGroup = new QActionGroup(this);
+				CurrentApi = QSettings().value("PreviewApi", "CPU").toString();
+				for (const QString& Api : QStringList{"CPU", "D3D11", "D3D12", "Vulkan"})
+				{
+					QAction* Choice = Graphics->addAction(Api);
+					Choice->setObjectName("Api" + Api);
+					Choice->setCheckable(true);
+					ApiGroup->addAction(Choice);
+					Choice->setChecked(CurrentApi == Api);
+					connect(Choice, &QAction::triggered, this, [this, Api]()
+					{
+						QSettings().setValue("PreviewApi", Api);
+						Status("ApiRestart");
+					});
+				}
+				if (CurrentApi != "CPU")
+				{
+					Canvas->SetBackend(CurrentApi);
+				}
+#endif
 				QToolBar* Tools = BindText(addToolBar(QString()), "Tools", "windowTitle");
 				Tools->setMovable(false);
 				Tools->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
@@ -314,7 +336,18 @@ namespace GEE::Editor
 				Footer->addWidget(Front);
 				BindText(Perspective, "OrbitHint", "toolTip");
 				connect(Perspective, &QRadioButton::toggled, Canvas, &FComposition::SetPerspective);
-				Footer->addWidget(BindText(new QLabel, "Preview"));
+#ifdef GEE_GPU_PREVIEW
+				if (CurrentApi != "CPU")
+				{
+					ApiLabel = new QLabel;
+					Footer->addWidget(ApiLabel);
+					UpdateApiLabel();
+				}
+				else
+#endif
+				{
+					Footer->addWidget(BindText(new QLabel, "Preview"));
+				}
 				Layout->addLayout(Footer);
 				Canvas->setMinimumSize(320, 200);
 				Pages->addWidget(BuildStart(NewAction, OpenProject, Sample));
@@ -350,6 +383,12 @@ namespace GEE::Editor
 		protected:
 			bool eventFilter(QObject* Object, QEvent* Event) override
 			{
+#ifdef GEE_GPU_PREVIEW
+				if (Object == Canvas && Event->type() == QEvent::DynamicPropertyChange && ApiLabel)
+				{
+					UpdateApiLabel();
+				}
+#endif
 				if (Event->type() == QEvent::InputMethod)
 				{
 					bComposing = !static_cast<QInputMethodEvent*>(Event)->preeditString().isEmpty();
@@ -392,6 +431,34 @@ namespace GEE::Editor
 				return qobject_cast<QDockWidget*>(Object) ? Strings.Text(Key).replace("&", "&&") : Strings.Text(Key);
 			}
 
+#ifdef GEE_GPU_PREVIEW
+			QString CurrentApi;
+			QLabel* ApiLabel = nullptr;
+
+			void UpdateApiLabel()
+			{
+				if (!ApiLabel)
+				{
+					return;
+				}
+				const QVariant StatusValue = Canvas->property("RenderStatus");
+				QString Reason;
+				if (StatusValue.isValid())
+				{
+					switch (static_cast<Rendering::EPreviewResult>(StatusValue.toInt()))
+					{
+						case Rendering::EPreviewResult::Device: Reason = Strings.Text("ApiDevice"); break;
+						case Rendering::EPreviewResult::Surface: Reason = Strings.Text("ApiSurface"); break;
+						case Rendering::EPreviewResult::Shader: Reason = Strings.Text("ApiShader"); break;
+						case Rendering::EPreviewResult::Resource: Reason = Strings.Text("ApiResource"); break;
+						case Rendering::EPreviewResult::Ready: break;
+					}
+				}
+				ApiLabel->setText(CurrentApi + (Reason.isEmpty() ? QString() : " / " + Reason));
+				ApiLabel->setToolTip(Reason.isEmpty() ? QString() : Strings.Text("ApiRestart"));
+			}
+#endif
+
 			void ApplyLanguage()
 			{
 				if (!PendingLanguage || bComposing || QApplication::mouseButtons() != Qt::NoButton)
@@ -399,6 +466,9 @@ namespace GEE::Editor
 					return;
 				}
 				Strings.Select(*PendingLanguage);
+#ifdef GEE_GPU_PREVIEW
+				UpdateApiLabel();
+#endif
 				PendingLanguage.reset();
 				for (const FCaption& Entry : Captions)
 				{
@@ -1209,6 +1279,9 @@ int main(int Count, char** Arguments)
 	{
 		App.setApplicationName("GameEffectEngineSmoke");
 		QSettings().remove("RecentProjects");
+#ifdef GEE_GPU_PREVIEW
+		QSettings().setValue("PreviewApi", App.arguments().contains("--gpu") ? App.arguments().last() : QString("CPU"));
+#endif
 		QSettings().setValue("DisplayLanguage", "ja-JP");
 	}
 #endif

@@ -1,0 +1,59 @@
+#pragma once
+#include <array>
+#include <cstdint>
+#include <memory>
+#include <span>
+#include <string_view>
+
+namespace GEE::Rendering
+{
+	/** 透視除算前の中心・半軸、局所座標の分母、図形・線幅、線形色。 */
+	struct FPreviewInstance
+	{
+		std::array<float, 4> CenterAndX;
+		std::array<float, 4> YAndDepth;
+		std::array<float, 4> Shape;
+		std::array<float, 4> Color;
+	};
+
+	/** 表示順を維持した隣接インスタンスの範囲。 */
+	struct FPreviewBatch
+	{
+		std::uint32_t Begin;
+		std::uint32_t Count;
+		bool bAdditive;
+	};
+
+	enum class EPreviewResult
+	{
+		Ready,
+		Device,
+		Surface,
+		Shader,
+		Resource
+	};
+
+	/** Windows の単一の表示先を借り、描画資源だけを所有する。 */
+	class FPreviewRenderer
+	{
+	public:
+		FPreviewRenderer();
+		~FPreviewRenderer();
+		/** デバイスと表示先を選択し、共通シェーダーをコンパイルする。 */
+		EPreviewResult Open(void* Window, std::string_view Api, const char* ShaderSource,
+		                    std::uint32_t Width, std::uint32_t Height);
+		/** 背景は変更時のみ渡す。寸法は物理ピクセル、表示範囲は左上と右下。 */
+		EPreviewResult Present(std::uint32_t Width, std::uint32_t Height, const void* Background,
+		                       std::uint32_t RowBytes, const std::array<int, 4>& Clip,
+		                       std::span<const FPreviewInstance> Instances, std::span<const FPreviewBatch> Batches);
+
+#ifdef GEE_SMOKE
+		/** 試験時だけ直前の線形画像を読み出す。 */
+		bool ReadFrame(void* OutData, std::size_t RowBytes);
+#endif
+
+	private:
+		struct FResources;
+		std::unique_ptr<FResources> Resources;
+	};
+}

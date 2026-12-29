@@ -9,6 +9,13 @@
 #include <expected>
 #include <utility>
 #include <variant>
+#ifdef GEE_GPU_PREVIEW
+#include <QCoreApplication>
+#include <QFile>
+#include <QVariant>
+#include <QPlatformSurfaceEvent>
+#include <numeric>
+#endif
 
 namespace GEE::Editor
 {
@@ -120,17 +127,45 @@ namespace GEE::Editor
 			                  Y[0] * E.Scale[1] * Scale, -Y[1] * E.Scale[1] * Scale, -Y[2] * E.Scale[1] / Depth,
 			                  Position[0] * Scale, -Position[1] * Scale, 1.);
 		}
+
+		void DrawGuides(QPainter& Painter, const FCamera& Camera, const QRectF& View, double Unit,
+		                bool bGrid, bool bPerspective)
+		{
+			Painter.setClipRect(View);
+			Painter.fillRect(View, QColor("#090b11"));
+			Painter.setRenderHint(QPainter::Antialiasing);
+			if (bGrid && bPerspective)
+			{
+				Camera.DrawFloor(Painter, Unit);
+			}
+			else if (bGrid)
+			{
+				Painter.setPen(QColor("#191d26"));
+				for (int I = -12; I <= 12; ++I)
+				{
+					const double P = I * Unit / 4;
+					Painter.drawLine(QLineF(P, View.top(), P, View.bottom()));
+					Painter.drawLine(QLineF(View.left(), P, View.right(), P));
+				}
+			}
+		}
 	}
 
 	void FComposition::SetPerspective(bool bEnabled)
 	{
 		bPerspective = bEnabled;
+#ifdef GEE_GPU_PREVIEW
+		Guides = {};
+#endif
 		update();
 	}
 
 	void FComposition::ResetCamera()
 	{
 		Yaw = InitialYaw;
+#ifdef GEE_GPU_PREVIEW
+		Guides = {};
+#endif
 		Pitch = InitialPitch;
 		update();
 	}
@@ -148,6 +183,9 @@ namespace GEE::Editor
 			Previous = Event->position();
 			constexpr double RadiansPerPixel = 0.008;
 			Yaw -= Delta.x() * RadiansPerPixel;
+#ifdef GEE_GPU_PREVIEW
+			Guides = {};
+#endif
 			Pitch = std::clamp(Pitch + Delta.y() * RadiansPerPixel, -1.52, 1.52);
 			update();
 		}
@@ -167,6 +205,9 @@ namespace GEE::Editor
 		Aspect = static_cast<double>(Document.Resolution[0]) / Document.Resolution[1];
 		Frame.clear();
 		Compiled.reset();
+#ifdef GEE_GPU_PREVIEW
+		Guides = {};
+#endif
 		std::expected<FSimulation, Core::FValidationError> Result = FSimulation::Compile(Document);
 		if (Result)
 		{
@@ -181,6 +222,9 @@ namespace GEE::Editor
 
 	void FComposition::Seek(double TimeSeconds)
 	{
+#ifdef GEE_GPU_PREVIEW
+		const bool bPreviousError = bError;
+#endif
 		if (Compiled)
 		{
 			// 操作確認用のCPUプレビューに割り当てる候補数。作品の保存上限にはしない。
@@ -197,29 +241,292 @@ namespace GEE::Editor
 				bError = true;
 			}
 		}
+#ifdef GEE_GPU_PREVIEW
+		if (bPreviousError != bError)
+		{
+			Guides = {};
+		}
+#endif
 		update();
 	}
 
 	void FComposition::SetErrorText(const QString& Text)
 	{
 		ErrorText = Text;
+#ifdef GEE_GPU_PREVIEW
+		Guides = {};
+#endif
 		update();
 	}
 
 	void FComposition::SetZoom(double Scale)
 	{
 		Zoom = Scale;
+#ifdef GEE_GPU_PREVIEW
+		Guides = {};
+#endif
 		update();
 	}
 
 	void FComposition::SetGrid(bool bEnabled)
 	{
 		bGrid = bEnabled;
+#ifdef GEE_GPU_PREVIEW
+		Guides = {};
+#endif
 		update();
 	}
 
+#ifdef GEE_GPU_PREVIEW
+	void FComposition::SetBackend(const QString& Name)
+	{
+		Backend = Name;
+		if (!Backend.isEmpty())
+		{
+			setAttribute(Qt::WA_NativeWindow);
+			setAttribute(Qt::WA_PaintOnScreen);
+			setAttribute(Qt::WA_NoSystemBackground);
+			setAttribute(Qt::WA_OpaquePaintEvent);
+		}
+	}
+
+	QPaintEngine* FComposition::paintEngine() const
+	{
+		return Backend.isEmpty() ? QWidget::paintEngine() : nullptr;
+	}
+
+	bool FComposition::event(QEvent* Event)
+	{
+		if (Event->type() == QEvent::PlatformSurface &&
+		    static_cast<QPlatformSurfaceEvent*>(Event)->surfaceEventType() == QPlatformSurfaceEvent::SurfaceAboutToBeDestroyed)
+		{
+			Renderer.reset();
+			Guides = {};
+		}
+		return QWidget::event(Event);
+	}
+
+	void FComposition::PaintGpu()
+	{
+		using namespace Rendering;
+		const double Ratio = devicePixelRatioF();
+		const QSize Pixels = size() * Ratio;
+		if (bFailed || Pixels.isEmpty() || !isVisible() || window()->isMinimized())
+		{
+			return;
+		}
+		const auto Report = [this](EPreviewResult Result)
+		{
+			if (Result != EPreviewResult::Ready)
+			{
+				bFailed = true;
+				Renderer.reset();
+			}
+			setProperty("RenderStatus", int(Result));
+		};
+		if (!Renderer)
+		{
+			Renderer = std::make_unique<FPreviewRenderer>();
+			QFile File(QCoreApplication::applicationDirPath() + "/Preview.hlsl");
+			if (!File.open(QIODevice::ReadOnly))
+			{
+				Report(EPreviewResult::Shader);
+				return;
+			}
+			const QByteArray Source = File.readAll();
+			const EPreviewResult Result = Renderer->Open(reinterpret_cast<void*>(winId()),
+			    Backend.toStdString(), Source.constData(), Pixels.width(), Pixels.height());
+			if (Result != EPreviewResult::Ready)
+			{
+				Report(Result);
+				return;
+			}
+		}
+		const double Height = Zoom * std::min(height() - 24., (width() - 24.) / Aspect);
+		const double Unit = Height * .36;
+		const FCamera Camera(Yaw, Pitch);
+		const QRectF View(-Height * Aspect / 2, -Height / 2, Height * Aspect, Height);
+		const bool bRefresh = Guides.size() != Pixels || Guides.devicePixelRatio() != Ratio;
+		if (bRefresh)
+		{
+			Guides = QImage(Pixels, QImage::Format_RGBA8888);
+			if (Guides.isNull())
+			{
+				Report(EPreviewResult::Resource);
+				return;
+			}
+			Guides.setDevicePixelRatio(Ratio);
+			QPainter Painter(&Guides);
+			Painter.fillRect(rect(), QColor("#131416"));
+			if (bError)
+			{
+				Painter.setPen(QColor("#ffb570"));
+				Painter.drawText(rect(), Qt::AlignCenter | Qt::TextWordWrap, ErrorText);
+			}
+			else
+			{
+				Painter.translate(width() * .5, height() * .5);
+				DrawGuides(Painter, Camera, View, Unit, bGrid, bPerspective);
+				if (bPerspective)
+				{
+					Painter.setClipping(false);
+					Camera.DrawAxes(Painter, QPointF(width() * .5 - 48, 50 - height() * .5));
+				}
+			}
+		}
+		Instances.clear();
+		Batches.clear();
+		const double ToX = 2. / width();
+		const double ToY = -2. / height();
+		const auto Project = [&](const FElement& E)
+		{
+			return bPerspective ? Camera.Rotate(E.Position) : E.Position;
+		};
+		// 層は背面から、同じ層は奥から手前へ。同距離なら評価時の周期・通番順を保つ。
+		for (std::size_t End = bError ? 0 : Frame.size(); End > 0;)
+		{
+			const std::size_t Index = Frame[End - 1].Birth.LayerIndex;
+			std::size_t Begin = End - 1;
+			while (Begin && Frame[Begin - 1].Birth.LayerIndex == Index)
+			{
+				--Begin;
+			}
+			Order.resize(End - Begin);
+			std::iota(Order.begin(), Order.end(), Begin);
+			if (bPerspective)
+			{
+				const auto Behind = [&](std::size_t A, std::size_t B)
+				{
+					const double Left = Project(Frame[A])[2];
+					const double Right = Project(Frame[B])[2];
+					return Left == Right ? A < B : Left < Right;
+				};
+				if (!std::ranges::is_sorted(Order, Behind))
+				{
+					std::ranges::sort(Order, Behind);
+				}
+			}
+			const FLayer& Layer = Compiled->Layers()[Index];
+			const bool bAdditive = Layer.Surface.Blend == Core::EBlendMode::Additive;
+			for (const std::size_t I : Order)
+			{
+				const FElement& E = Frame[I];
+				const FVector Position = Project(E);
+				const double Depth = FCamera::Distance - Position[2];
+				if (bPerspective && Depth <= FCamera::Near)
+				{
+					continue;
+				}
+				const double Scale = bPerspective ? Unit * FCamera::Distance / Depth : Unit;
+				QPointF Center(Position[0] * Scale, -Position[1] * Scale);
+				QPointF X, Y;
+				double Wx = 0;
+				double Wy = 0;
+				float Kind = 0;
+				float Inner = 0;
+				const auto Fixed = [&](double Radius)
+				{
+					const QTransform M = ProjectPlane(Camera, E, Position, Scale);
+					X = QPointF(M.m11(), M.m12()) * Radius;
+					Y = QPointF(M.m21(), M.m22()) * Radius;
+					Wx = M.m13() * Radius;
+					Wy = M.m23() * Radius;
+				};
+				const double Size = Scale * E.Scale[0] * std::hypot(E.Basis[0][0], E.Basis[0][1],
+				                                                       bPerspective ? E.Basis[0][2] : 0.);
+				if (const auto* Arc = std::get_if<Core::FArcShape>(&Layer.Shape))
+				{
+					const bool bRing = Arc->Kind == Core::EArcKind::Ring;
+					const double Half = bRing ? E.WidthMeters * .5 : 0;
+					const double Radius = E.RadiusMeters + Half;
+					if (Radius <= 0)
+					{
+						continue;
+					}
+					Kind = bRing ? 2.f : 1.f;
+					Inner = float(std::max(0., (E.RadiusMeters - Half) / Radius));
+					if (bPerspective)
+					{
+						Fixed(Radius);
+					}
+					else
+					{
+						X.setX(Size * Radius);
+						Y.setY(Size * Radius);
+					}
+				}
+				else if (const auto* Plane = std::get_if<Core::FPlaneShape>(&Layer.Shape))
+				{
+					if (bPerspective && Plane->Facing == Core::EFacing::Fixed)
+					{
+						Fixed(.5);
+					}
+					else if (bPerspective && Plane->Facing == Core::EFacing::Camera)
+					{
+						X.setX(Size * .5);
+						Y.setY(Scale * E.Scale[1] * std::hypot(E.Basis[1][0], E.Basis[1][1], E.Basis[1][2]) * .5);
+					}
+					else
+					{
+						Kind = 3;
+						FVector V = E.Birth.Velocity;
+						if (bPerspective)
+						{
+							V = Camera.Rotate(WorldVector(E, V));
+							V[0] += Position[0] * V[2] / Depth;
+							V[1] += Position[1] * V[2] / Depth;
+						}
+						const double Speed = std::hypot(V[0], V[1]);
+						const QPointF Axis = Speed > 0 ? QPointF(V[0], -V[1]) / Speed : QPointF(0, -1);
+						X = Axis * (Size * Plane->Stretch * .5);
+						Y = QPointF(-Axis.y(), Axis.x()) * std::max(.5, Size * .75);
+						Center -= X;
+					}
+				}
+				else
+				{
+					continue;
+				}
+				if (Batches.empty() || Batches.back().bAdditive != bAdditive)
+				{
+					Batches.push_back({std::uint32_t(Instances.size()), 0, bAdditive});
+				}
+				++Batches.back().Count;
+				Instances.push_back({{float(Center.x() * ToX), float(Center.y() * ToY), float(X.x() * ToX), float(X.y() * ToY)},
+				                     {float(Y.x() * ToX), float(Y.y() * ToY), float(Wx), float(Wy)},
+				                     {Kind, Inner, 0, 0},
+				                     {float(E.Color[0] * E.Emission), float(E.Color[1] * E.Emission),
+				                      float(E.Color[2] * E.Emission), float(E.Opacity)}});
+			}
+			End = Begin;
+		}
+		const int Left = bError ? 0 : std::max(0, qRound((width() - View.width()) * Ratio / 2));
+		const int Top = bError ? 0 : std::max(0, qRound((height() - Height) * Ratio / 2));
+		const std::array<int, 4> Clip{Left, Top, Pixels.width() - Left, Pixels.height() - Top};
+		Report(Renderer->Present(Pixels.width(), Pixels.height(), bRefresh ? Guides.constBits() : nullptr,
+		                         std::uint32_t(Guides.bytesPerLine()), Clip, Instances, Batches));
+#ifdef GEE_SMOKE
+		if (Renderer && property("ReadPreview").toBool())
+		{
+			QImage Readback(Pixels, QImage::Format_RGBA16FPx4);
+			if (!Readback.isNull() && Renderer->ReadFrame(Readback.bits(), Readback.bytesPerLine()))
+			{
+				setProperty("PreviewImage", Readback.convertToFormat(QImage::Format_RGBA8888));
+			}
+		}
+#endif
+	}
+#endif
+
 	void FComposition::paintEvent(QPaintEvent*)
 	{
+#ifdef GEE_GPU_PREVIEW
+		if (!Backend.isEmpty())
+		{
+			PaintGpu();
+			return;
+		}
+#endif
 		QPainter Painter(this);
 		Painter.fillRect(rect(), QColor("#131416"));
 		if (bError)
@@ -235,25 +542,9 @@ namespace GEE::Editor
 		}
 		Painter.translate(width() * 0.5, height() * 0.5);
 		const QRectF View(-Height * Aspect / 2, -Height / 2, Height * Aspect, Height);
-		Painter.setClipRect(View);
-		Painter.fillRect(View, QColor("#090b11"));
 		const double Unit = Height * 0.36;
 		const FCamera Camera(Yaw, Pitch);
-		Painter.setRenderHint(QPainter::Antialiasing);
-		if (bGrid && bPerspective)
-		{
-			Camera.DrawFloor(Painter, Unit);
-		}
-		else if (bGrid)
-		{
-			Painter.setPen(QColor("#191d26"));
-			for (int I = -12; I <= 12; ++I)
-			{
-				const double P = I * Unit / 4;
-				Painter.drawLine(QLineF(P, View.top(), P, View.bottom()));
-				Painter.drawLine(QLineF(View.left(), P, View.right(), P));
-			}
-		}
+		DrawGuides(Painter, Camera, View, Unit, bGrid, bPerspective);
 		// 手前の層から格納した作品を背面から合成する。
 		for (auto It = Frame.rbegin(); It != Frame.rend(); ++It)
 		{

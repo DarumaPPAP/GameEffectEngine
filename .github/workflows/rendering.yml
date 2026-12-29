@@ -5,6 +5,9 @@ on:
       - "Directory.Build.props"
       - "validation/rendering/**"
       - "Source/Rendering/**"
+      - "Source/Editor/**"
+      - "Tests/Editor/**"
+      - ".github/workflows/editor-preview.yml"
       - "Source/Core/**"
       - "Source/Simulation/**"
       - ".github/workflows/rendering.yml"
@@ -128,3 +131,9 @@ jobs:
             if (Test-Path $loader) { Copy-Item $loader . }
           }
           ./Rendering.exe Vulkan --quick
+
+  integration:
+    needs: windows
+    uses: ./.github/workflows/editor-preview.yml
+    with:
+      gpu: true

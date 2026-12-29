@@ -1,4 +1,5 @@
 #include <QAction>
+#include <QDockWidget>
 #include <QImage>
 #include <QMouseEvent>
 #include <QRadioButton>
@@ -50,6 +51,75 @@ namespace GEE::Editor
 		{
 			return 3;
 		}
+#ifdef GEE_GPU_PREVIEW
+		if (QApplication::arguments().contains("--gpu"))
+		{
+			Sample->trigger();
+			Seek->setValue(4700);
+			QApplication::processEvents();
+			QWidget* View = Window.findChild<QWidget*>("Viewport");
+			QRadioButton* Front = Window.findChild<QRadioButton*>("Front");
+			QRadioButton* Perspective = Window.findChild<QRadioButton*>("Perspective");
+			QCheckBox* Grid = Window.findChild<QCheckBox*>("Grid");
+			QAction* Cpu = Window.findChild<QAction*>("ApiCPU");
+			QDockWidget* Dock = Window.findChild<QDockWidget*>();
+			if (!View || !Perspective || !Front || !Grid || !Cpu || !Dock || !Perspective->isChecked())
+			{
+				return 40;
+			}
+			Grid->setChecked(false);
+			const auto Read = [View]()
+			{
+				View->setProperty("PreviewImage", QVariant());
+				View->setProperty("ReadPreview", true);
+				View->repaint();
+				QApplication::processEvents();
+				View->setProperty("ReadPreview", false);
+				return View->property("PreviewImage").value<QImage>();
+			};
+			const QImage Before = Read();
+			if (Before.isNull())
+			{
+				return 41 + View->property("RenderStatus").toInt();
+			}
+			const QString Api = QApplication::arguments().last();
+			if (!Before.save(QApplication::applicationDirPath() + "/" + Api + ".png"))
+			{
+				return 46;
+			}
+			const double Original = Count->value();
+			Count->setValue(4);
+			QApplication::processEvents();
+			const QImage After = Read();
+			if (After.isNull() || After == Before)
+			{
+				return 47;
+			}
+			Undo->trigger();
+			if (Count->value() != Original || Read() != Before)
+			{
+				return 48;
+			}
+			Front->click();
+			const QImage Flat = Read();
+			if (Flat.isNull() || Flat == Before)
+			{
+				return 49;
+			}
+			Perspective->click();
+			Window.resize(1100, 740);
+			Dock->hide();
+			QApplication::processEvents();
+			Dock->show();
+			const QImage Resized = Read();
+			if (Resized.isNull() || Resized.size() == Before.size())
+			{
+				return 50;
+			}
+			Cpu->trigger();
+			return QSettings().value("PreviewApi").toString() == "CPU" && Seek->value() == 4700 ? 0 : 51;
+		}
+#endif
 		const QFontMetrics Font = Halve->fontMetrics();
 		if (!Font.inFont(QChar(u'火')) || !Font.inFont(QChar(u'レ')) || !Font.inFont(QChar(u'A')))
 		{

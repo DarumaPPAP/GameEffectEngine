@@ -26,6 +26,12 @@
     <QtSuffix Condition="'$(Configuration)'=='Debug'">d</QtSuffix>
     <LocalDebuggerWorkingDirectory>$(GeeRoot)</LocalDebuggerWorkingDirectory>
   </PropertyGroup>
+  <ItemDefinitionGroup Condition="'$(GeeGpuPreview)'=='true'">
+    <ClCompile>
+      <AdditionalIncludeDirectories>$(GeeRoot)Source\Rendering\Public;$(DiligentRoot);%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <PreprocessorDefinitions>GEE_GPU_PREVIEW;PLATFORM_WIN32=1;DILIGENT_D3D11_SHARED=1;DILIGENT_D3D12_SHARED=1;DILIGENT_VK_SHARED=1;WIN32_LEAN_AND_MEAN;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+    </ClCompile>
+  </ItemDefinitionGroup>
   <ItemDefinitionGroup>
     <ClCompile>
       <AdditionalIncludeDirectories>$(GeeRoot)Source\Core\Public;$(GeeRoot)Source\Persistence\Public;$(GeeRoot)Source\Editing\Public;$(GeeRoot)Source\Application\Public;$(QTDIR)\include;$(QTDIR)\include\QtWidgets;$(QTDIR)\include\QtCore;$(QTDIR)\include\QtGui;$(GeeRoot)Source\Simulation\Public;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
@@ -41,6 +47,7 @@
   </ItemDefinitionGroup>
   <ItemGroup>
     <ClCompile Include="Private\Editor.cpp" />
+    <ClCompile Include="..\Rendering\Private\PreviewRenderer.cpp" Condition="'$(GeeGpuPreview)'=='true'" />
     <ClCompile Include="Private\ProjectSetup.cpp" />
     <ClInclude Include="Private\ProjectSetup.h" />
     <ClCompile Include="Private\Localization.cpp" />
@@ -70,6 +77,10 @@
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
   <Target Name="CheckQt" BeforeTargets="PrepareForBuild">
     <Error Condition="!Exists('$(QTDIR)\lib\Qt6Widgets$(QtSuffix).lib')" Text="Set QTDIR to the Qt 6 MSVC x64 kit directory." />
+  </Target>
+  <Target Name="StageGpu" AfterTargets="Build" Condition="'$(GeeGpuPreview)'=='true'">
+    <Error Condition="'$(Configuration)'!='Release'" Text="GPU preview requires Release x64." />
+    <Copy SourceFiles="..\Rendering\Private\Preview.hlsl;$(GeeRoot)build\engines\GraphicsEngineD3D11_64r.dll;$(GeeRoot)build\engines\GraphicsEngineD3D12_64r.dll;$(GeeRoot)build\engines\GraphicsEngineVk_64r.dll" DestinationFolder="$(OutDir)" />
   </Target>
   <Target Name="StageEditor" AfterTargets="Build">
     <ItemGroup>
