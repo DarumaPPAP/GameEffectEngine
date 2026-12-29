@@ -3,6 +3,7 @@
 #include <QCheckBox>
 #include <QDoubleSpinBox>
 #include <QMainWindow>
+#include <QFontMetrics>
 #include <QPixmap>
 #include <QPushButton>
 #include <QSlider>
@@ -23,6 +24,11 @@ namespace GEE::Editor
 		if (!Count || !Seek || !Undo || !Redo || !Lock || !Halve || !Accept || !Count->isEnabled())
 		{
 			return 3;
+		}
+		const QFontMetrics Font = Halve->fontMetrics();
+		if (!Font.inFont(QChar(u'火')) || !Font.inFont(QChar(u'レ')) || !Font.inFont(QChar(u'A')))
+		{
+			return 10;
 		}
 		const double Before = Count->value();
 		if (Before <= 0 || !Window.grab().save(QApplication::applicationDirPath() + "/Preview.png"))

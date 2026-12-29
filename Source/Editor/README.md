@@ -26,3 +26,5 @@ Qt Core、Gui、Widgets、プラットフォームプラグインは Qt Group �
 - [Qt Base 6.12.1 対応ソースと第三者告知](https://github.com/qt/qtbase/tree/5af1a37e31a869cd6eb8a73d82e2c71a450e6634)
 - [Qt のソース配布](https://download.qt.io/archive/qt/6.12/6.12.1/submodules/)
 - yyjson は MIT。yyjson-LICENSE.txt を参照。Visual C++ ランタイムは Microsoft の再頒布用 DLL を使用。
+
+- Windows 用 ZIP は [BIZ UDPGothic](https://github.com/google/fonts/tree/6ce172f74aa355ea43eb964fa4a91570a4d3064d/ofl/bizudpgothic) Regular と OFL.txt を同梱する。ユーザー環境へのインストールは不要。

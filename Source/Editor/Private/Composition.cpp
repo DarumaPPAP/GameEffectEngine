@@ -126,8 +126,13 @@ namespace GEE::Editor
 				const double Speed = std::hypot(Velocity[0], Velocity[1]);
 				const QPointF Axis = Speed > 0 ? QPointF(Velocity[0], -Velocity[1]) / Speed : QPointF(0, -1);
 				const QPointF Tail = Center - Axis * Size * Plane->Stretch;
+				QColor Halo = Color;
+				Halo.setAlphaF(Color.alphaF() * 0.13f);
+				Painter.setPen(QPen(Halo, std::max(1., Size * 1.5), Qt::SolidLine, Qt::RoundCap));
+				Painter.drawLine(Tail, Center);
 				QLinearGradient Trail(Tail, Center);
-				Trail.setColorAt(1, Color);
+				Trail.setColorAt(0.76, Color);
+				Trail.setColorAt(1, Color.lighter(150));
 				Color.setAlpha(0);
 				Trail.setColorAt(0, Color);
 				Painter.setPen(QPen(QBrush(Trail), std::max(1., Size * 0.46), Qt::SolidLine, Qt::RoundCap));

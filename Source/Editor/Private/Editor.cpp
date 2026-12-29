@@ -9,6 +9,7 @@
 #include <QElapsedTimer>
 #include <QFileDialog>
 #include <QFileInfo>
+#include <QFontDatabase>
 #include <QHBoxLayout>
 #include <QMenu>
 #include <QKeySequence>
@@ -161,9 +162,9 @@ namespace GEE::Editor
 				return Session->Document();
 			}
 
-			QWidget* Panel(const QString& Name, Qt::DockWidgetArea Area, int Width)
+			QWidget* Panel(const QString& PanelName, Qt::DockWidgetArea Area, int Width)
 			{
-				QDockWidget* Dock = new QDockWidget(Name, this);
+				QDockWidget* Dock = new QDockWidget(PanelName, this);
 				QWidget* Body = new QWidget;
 				Body->setMinimumWidth(Width);
 				Dock->setWidget(Body);
@@ -396,7 +397,7 @@ namespace GEE::Editor
 				Accept->setEnabled(bPending);
 				Discard->setEnabled(bPending);
 				Proposal->setText(bPending && Burst ? QString("提案を表示中　%1 → %2 個")
-				    .arg(Burst->BurstCount).arg(Burst->BurstCount / 2) : QString("一括発生の層を選択してください"));
+				    .arg(Burst->BurstCount).arg(Burst->BurstCount / 2) : (Burst ? QString("選択中の層で変更を試す") : QString("一括発生の層を選択")));
 			}
 
 			void Propose()
@@ -607,8 +608,14 @@ int main(int Count, char** Arguments)
 {
 	QApplication App(Count, Arguments);
 	App.setStyle("Fusion");
+	// Windows に日本語の追加フォントがない場合も、同梱書体で表示する。
+	const QString FontPath = QApplication::applicationDirPath() + "/BIZUDPGothic-Regular.ttf";
+	if (QFileInfo::exists(FontPath))
+	{
+		QFontDatabase::addApplicationFont(FontPath);
+	}
 	App.setStyleSheet(R"(
-		QWidget { font-family: "Yu Gothic UI", "Segoe UI"; font-size: 13px; color: #d7d9df; background: #25262a; }
+		QWidget { font-family: "Yu Gothic UI", "BIZ UDPGothic", "Segoe UI"; font-size: 13px; color: #d7d9df; background: #25262a; }
 		QMainWindow, QMainWindow::separator { background: #141519; }
 		QMainWindow::separator { width: 4px; height: 4px; }
 		QDockWidget::title { background: #2c2d32; padding: 8px; border-bottom: 1px solid #494b53; }

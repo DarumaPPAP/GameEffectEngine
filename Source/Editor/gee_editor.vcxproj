@@ -69,7 +69,7 @@
   <Target Name="StageEditor" AfterTargets="Build">
     <ItemGroup>
       <QtLibrary Include="$(QTDIR)\bin\Qt6Core$(QtSuffix).dll;$(QTDIR)\bin\Qt6Gui$(QtSuffix).dll;$(QTDIR)\bin\Qt6Widgets$(QtSuffix).dll" />
-      <QtPlatform Include="$(QTDIR)\plugins\platforms\qwindows$(QtSuffix).dll;$(QTDIR)\plugins\platforms\qoffscreen$(QtSuffix).dll" />
+      <QtPlatform Include="$(QTDIR)\plugins\platforms\qwindows$(QtSuffix).dll" />
     </ItemGroup>
     <Copy SourceFiles="@(QtLibrary);SolarBurst.gee.json" DestinationFolder="$(OutDir)" SkipUnchangedFiles="true" />
     <Copy SourceFiles="@(QtPlatform)" DestinationFolder="$(OutDir)platforms\" SkipUnchangedFiles="true" />
