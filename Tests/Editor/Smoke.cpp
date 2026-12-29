@@ -1,4 +1,17 @@
 #include <QAction>
+#include <QDialog>
+#include <QDialogButtonBox>
+#include <QTableWidget>
+#include <QTimer>
+#include <QMessageBox>
+#include <QFileDialog>
+#include <QFileInfo>
+#include <QTemporaryDir>
+#include <QFile>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QJsonArray>
+#include <QMenu>
 #include <QSettings>
 #include <QLineEdit>
 #include <QInputMethodEvent>
@@ -25,7 +38,13 @@ namespace GEE::Editor
 		QCheckBox* Lock = Window.findChild<QCheckBox*>("Lock");
 		QPushButton* Halve = Window.findChild<QPushButton*>("Halve");
 		QPushButton* Accept = Window.findChild<QPushButton*>("Accept");
-		if (!Count || !Seek || !Undo || !Redo || !Lock || !Halve || !Accept || !Count->isEnabled())
+		QAction* New = Window.findChild<QAction*>("NewProject");
+		QAction* Sample = Window.findChild<QAction*>("SampleProject");
+		QAction* Save = Window.findChild<QAction*>("SaveProject");
+		QWidget* Home = Window.findChild<QWidget*>("StartPage");
+		QTableWidget* Rows = Window.findChild<QTableWidget*>();
+		if (!Count || !Seek || !Undo || !Redo || !Lock || !Halve || !Accept || !New || !Sample || !Save ||
+		    !Home || !Home->isVisible() || !Rows || Rows->rowCount() || Seek->value() || Save->isEnabled())
 		{
 			return 3;
 		}
@@ -40,6 +59,131 @@ namespace GEE::Editor
 		{
 			return 11;
 		}
+		const QString Directory = QApplication::applicationDirPath();
+		if (!Window.grab().save(Directory + "/Start.png"))
+		{
+			return 17;
+		}
+		English->trigger();
+		if (New->text() != "New Project" || !Home->isVisible())
+		{
+			return 18;
+		}
+		Japanese->trigger();
+		QTimer::singleShot(0, &Window, []()
+		{
+			QDialog* Dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+			if (Dialog)
+			{
+				Dialog->reject();
+			}
+		});
+		New->trigger();
+		if (!Home->isVisible() || Save->isEnabled())
+		{
+			return 19;
+		}
+		bool bRejectedZero = false;
+		QTimer::singleShot(0, &Window, [&bRejectedZero]()
+		{
+			QDialog* Dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+			if (!Dialog)
+			{
+				return;
+			}
+			QLineEdit* Width = Dialog->findChild<QLineEdit*>("width");
+			QLineEdit* Title = Dialog->findChild<QLineEdit*>("name");
+			QDialogButtonBox* Buttons = Dialog->findChild<QDialogButtonBox*>();
+			if (!Width || !Title || !Buttons)
+			{
+				Dialog->reject();
+				return;
+			}
+			Width->setText("0");
+			Buttons->button(QDialogButtonBox::Ok)->click();
+			bRejectedZero = Dialog->isVisible();
+			Width->setText("1280");
+			Title->setText("Test 開始");
+			Buttons->button(QDialogButtonBox::Ok)->click();
+		});
+		New->trigger();
+		QApplication::processEvents();
+		if (!bRejectedZero || Home->isVisible() || Rows->rowCount() || Seek->value() ||
+		    Count->isEnabled() || Halve->isEnabled() || !Save->isEnabled() ||
+		    !Window.grab().save(Directory + "/Empty.png"))
+		{
+			return 20;
+		}
+		QTemporaryDir Temp;
+		if (!Temp.isValid())
+		{
+			return 21;
+		}
+		const QString Path = Temp.filePath("Empty.gee.json");
+		QApplication::setAttribute(Qt::AA_DontUseNativeDialogs);
+		QTimer::singleShot(0, &Window, [Path]()
+		{
+			QFileDialog* Dialog = qobject_cast<QFileDialog*>(QApplication::activeModalWidget());
+			if (Dialog)
+			{
+				Dialog->selectFile(Path);
+				static_cast<QDialog*>(Dialog)->accept();
+			}
+		});
+		Save->trigger();
+		QFile Saved(Path);
+		if (!Saved.open(QIODevice::ReadOnly))
+		{
+			return 22;
+		}
+		const QJsonObject Document = QJsonDocument::fromJson(Saved.readAll()).object();
+		Saved.close();
+		if (Document.value("name").toString() != "Test 開始" || !Document.value("layers").isArray() ||
+		    !Document.value("layers").toArray().isEmpty() || Document.value("resolution").toArray().at(0).toInt() != 1280 ||
+		    QSettings().value("RecentProjects").toStringList().size() != 1)
+		{
+			return 23;
+		}
+		const QList<QPushButton*> Presets = Window.findChildren<QPushButton*>("Preset");
+		if (Presets.size() != 3)
+		{
+			return 24;
+		}
+		for (QPushButton* Preset : Presets)
+		{
+			Preset->click();
+			if (Rows->rowCount() != 1)
+			{
+				return 25;
+			}
+			Undo->trigger();
+			if (Rows->rowCount() != 0)
+			{
+				return 26;
+			}
+		}
+		QApplication::processEvents();
+		QMenu* Recent = Window.findChild<QMenu*>("RecentMenu");
+		if (!Recent || Recent->actions().size() != 1)
+		{
+			return 27;
+		}
+		Recent->actions().first()->trigger();
+		if (Rows->rowCount() || !Window.windowTitle().contains("Test 開始"))
+		{
+			return 28;
+		}
+		if (QApplication::arguments().contains("--no-sample"))
+		{
+			return QFileInfo::exists(Directory + "/SolarBurst.gee.json") ? 29 : 0;
+		}
+		Sample->trigger();
+		if (Rows->rowCount() != 3 || !Count->isEnabled() || QSettings().value("RecentProjects").toStringList().size() != 1)
+		{
+			return 30;
+		}
+		Seek->setValue(4700);
+		QApplication::processEvents();
 		const double Before = Count->value();
 		if (Before <= 0 || !Window.grab().save(QApplication::applicationDirPath() + "/Preview.png"))
 		{

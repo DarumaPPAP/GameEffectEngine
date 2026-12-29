@@ -41,6 +41,8 @@
   </ItemDefinitionGroup>
   <ItemGroup>
     <ClCompile Include="Private\Editor.cpp" />
+    <ClCompile Include="Private\ProjectSetup.cpp" />
+    <ClInclude Include="Private\ProjectSetup.h" />
     <ClCompile Include="Private\Localization.cpp" />
     <ClInclude Include="Private\Localization.h" />
     <ClInclude Include="Private\TimeRuler.h" />

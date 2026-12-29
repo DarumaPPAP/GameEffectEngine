@@ -70,5 +70,21 @@
   "Replace": "Could not replace the file.",
   "Replaced": "Conflict after replacement. Check the backup.",
   "Cleanup": "Could not remove the backup.",
-  "Backup": "The original was moved to a backup. Check its location."
+  "Backup": "The original was moved to a backup. Check its location.",
+  "New": "New Project",
+  "Sample": "Open Sample",
+  "Recent": "Recent Projects",
+  "NoRecent": "No recent projects",
+  "ProjectName": "Project name",
+  "Untitled": "Untitled",
+  "Width": "Width (px)",
+  "Height": "Height (px)",
+  "FrameRate": "Frame rate (fps)",
+  "Duration": "Duration (seconds)",
+  "Seed": "Random seed",
+  "Create": "Create",
+  "RequiredName": "Enter a project name.",
+  "InvalidDuration": "Enter a positive duration within the supported time range.",
+  "PositiveInteger": "Enter an integer from 1 to 4294967295.",
+  "InvalidSeed": "Enter an integer from 0 to 4294967295."
 }

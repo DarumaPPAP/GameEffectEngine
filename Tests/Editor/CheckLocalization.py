@@ -36,7 +36,7 @@ def verify_checks():
 
 verify_checks()
 editor = Path(__file__).resolve().parents[2] / "Source/Editor"
-source = (editor / "Private/Editor.cpp").read_text(encoding="utf-8")
+source = "\n".join(path.read_text(encoding="utf-8") for path in (editor / "Private").glob("*.cpp"))
 keys = set()
 for line in source.replace(",\n", ",").splitlines():
     if any(call in line for call in ("BindText(", "Strings.Text(", "Panel(", "Status(")):
