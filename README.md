@@ -4,7 +4,7 @@
 
 プロジェクトが変わっても、デザイナーは使い慣れた画面でエフェクトを作り、調整を続けられます。ゲームエンジンごとのデータ変換や描画設定はツールと連携機能が引き受ける設計です。
 
-**Windows向けEditorの作品読込・保存（M1a）と[編集セッション（M1b）](docs/design/architecture/editor-application.md#m1b)を実装しています。** Visual Studio 2026で [GameEffectEngine.slnx](GameEffectEngine.slnx) を開き、x64のDebugまたはReleaseでビルドできます。[画面なしのテスト手順](docs/development/verification.md)で動作を確認できます。Editorの画面と再生機能は後続段階の対象です。
+**Windows向けEditorの作品読込・保存（M1a）、[編集セッション（M1b）](docs/design/architecture/editor-application.md#m1b)、[指定時刻の CPU 評価（M1c）](docs/design/effects/simulation.md#m1c)を実装しています。** Visual Studio 2026で [GameEffectEngine.slnx](GameEffectEngine.slnx) を開き、x64のDebugまたはReleaseでビルドできます。[画面なしのテスト手順](docs/development/verification.md)で動作を確認できます。[Release の基準測定](docs/development/m1-baseline.md)も記録しました。Editorの画面と描画は後続段階の対象です。
 
 [仕様書・設計書 Index](docs/README.md) · [Editorの初版仕様と完成条件](docs/editor.md) · [画面設計](docs/design/editor-ui/workspace.md) · [表現範囲と8つの作例](docs/spec/effects/scope.md)
 

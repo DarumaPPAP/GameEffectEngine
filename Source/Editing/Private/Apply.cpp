@@ -165,7 +165,8 @@ namespace GEE::Editing
 			return Locked(Changes.Order->After.Target);
 		}
 		Replay(Document, Changes, bUndo);
-		FEditResult Result = ValidateDocument(Document);
+		// 読み込んだ旧作品を修復した場合も、Undo では元の保存値まで戻せる。
+		FEditResult Result = ValidateDocument(Document, bUndo ? ETimePrecision::Stored : ETimePrecision::Evaluation);
 		if (bTrial || !Result)
 		{
 			Replay(Document, Changes, !bUndo);

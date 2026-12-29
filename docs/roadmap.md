@@ -8,7 +8,7 @@
 | --- | --- | --- | --- |
 | M0 技術試作 | C++23 | VS 2026、v145、試作用CMake。Qt、ImGui、DiligentCoreの検証を製品から隔離 | [PR #4](https://github.com/DarumaPPAP/GameEffectEngine/pull/4)で個別ビルドと部分試験成功。正式採用はM3で判断 |
 | M1 編集の核 | M0の開発環境 | [作品と素材](design/effect-data/format.md)、ID、1層の読込、項目辞書、選択・ロック、差分、履歴、保存、誕生と寿命のCPU評価 | GUI・GPU・モデルなしで24→12→Undo→Redo、ファイル再読込、時刻別個数を照合。壊れた参照、置換失敗、版競合も試験 |
-| M2 描画単体 | M0の開発環境 | [Windowsの表示先](design/gui-rendering/backends.md)で同じ四隅付き平面、色・重なり、共通シェーダーを3 APIで試す | 各APIでデバイス生成、画面提示、寸法変更、終了を実機記録。失敗時はAPI・GPU・診断と再選択経路を残す |
+| M2 描画単体 | M0の開発環境 | [Windowsの表示先](design/gui-rendering/backends.md)で同じ四隅付き平面、色・重なり、共通シェーダー、[Compute と間接描画](design/gui-rendering/frame.md#m2-の-compute-と間接描画)を3 APIで試す | 各APIでデバイス生成、画面提示、寸法変更、終了、GPU生成の生存数による間接描画とCPU参照の照合を実機記録。失敗時はAPI・GPU・診断と再選択経路を残す |
 | M3 1層の統合 | M1、M2 | Qt候補の標準配置、コントロール、タイムライン、独自部品との共存。ImGuiと同条件で比較 | 日本語入力、DPI、Dock再接続、保存・再起動、パネル交換後のUndo、配布条件を[採否条件](design/gui-rendering/evaluation.md)で確認。未達なら該当部分を再選定 |
 | M4 最初の作品 | M3 | 01・02。複数層、基本図形、平面、合成、発生、キーとカーブ、2D・3D、素材・プリセット、ノード概要 | 空から手動制作し、保存・再起動後にリングを保護して火花だけ変更。固定提案で比較・破棄・競合を確認 |
 | M5 AI操作 | M4。共通命令の試験はM1から可能 | [Editor内と外部AI](design/ai-editing/api.md)の接続、許可、実モデル、提案と失効 | 空作品への初案、01の部分編集、混在提案の拒否、再接続と無許可操作の拒否。AI切断中も手動制作を完遂 |
@@ -21,6 +21,10 @@
 1. **M1a**　[MSBuildの製品構成](development/verification.md)を導入する。形式版1の候補と[ヒット](design/effect-data/hit.gee.json)を読み、層IDを解決し、決定的な順序で保存する。未知版と不正入力を試す。GUIや描画ライブラリをリンクしない。
 2. **M1b**　同じデータに編集差分、履歴、ロック、版の検査を追加し、[部分編集](design/ai-editing/halve.json)と同じ入力で手動経路と提案経路を照合する。
 3. **M1c**　誕生、補間、寿命のCPU評価を追加し、0.30秒、0.66秒、0.70秒を試す。M2の平面表示には固定の描画入力を使い、M3で実データに置き換える。
+
+### M1 の実装状況
+
+M1a の作品入出力に、[M1b の共通編集](design/architecture/editor-application.md#m1b)と [M1c の時刻評価](design/effects/simulation.md#m1c) を接続した。画面なしでの [回帰・統合試験](development/verification.md) と [CPU 基準測定](development/m1-baseline.md) が対象。実際の AI 接続、GUI、描画、帯は各後続段階で検証する。
 
 ## 判定と見直し
 

@@ -54,9 +54,28 @@ M1b は同じ実行ファイルで [hit.gee.json](../design/effect-data/hit.gee.
 
 置換境界の追加試験は製品CIのDebugジョブ末尾の手順を使う。Debugのビルド後に、リポジトリ直下のx64開発者コマンドプロンプトで `mkdir build\boundary` 以降を実行する（作成済みならmkdirは省略）。試験用に `WindowsFileReplacement.cpp` だけに `/FIReplacementBoundary.h` を適用する。最終照合直後の外部書込みと、置換直後の退避版の読み取り専用化には実際の ReplaceFileW を使う。エラー1177は旧版の移動と戻り値だけを模擬する。
 
+### M1c の評価と結合
+
+通常の gee_tests で Sim.* と Integration.* を実行する。ヒットの5時刻、固定乱数、キー境界、周期をまたぐ生存、抵抗、親の追従、メモリ予算不足、編集から再読込までを検査する。個数・ID・順序は完全一致。連続値の参照値には絶対・相対各 1e−6 の大きい方を使う。同一計算を繰り返す試験は完全一致も確認する。
+
+両構成で出力を照合する場合は、ビルド後に以下を実行する。ヒットの0秒と5時刻、計79要素の全出力を17桁で比較する。同一端末上の追加検査であり、異機種間のビット一致は保証しない。
+
+```powershell
+foreach ($config in 'Debug','Release') {
+    & ".\build\bin\x64\$config\gee_tests\gee_tests.exe" --reference
+    if ($LASTEXITCODE) { throw "試験失敗 $config" }
+    Copy-Item build/Reference.txt "build/Reference-$config.txt" -Force
+}
+if ((Get-FileHash build/Reference-Debug.txt).Hash -ne (Get-FileHash build/Reference-Release.txt).Hash) {
+    throw '評価結果を時刻・ID・通番ごとに確認してください'
+}
+```
+
+[専用計測のビルドと実測](m1-baseline.md)には通常の Release ライブラリを使う。
+
 ### 形式版1の対応範囲
 
-層、発生、運動、形状・帯、表面、素材参照、キーと制御点を型付きで復元する。構造と作品の意味を別々に検査する。整数項目は符号なし32ビットの整数表記で受け取る。素材は作品と同じディレクトリの `assets/` に用意する。再解析ポイントを経由する素材参照は拒否する。画像の寸法、OBJの内容、補間・再生結果は対象外。
+層、発生、運動、形状・帯、表面、素材参照、キーと制御点を型付きで復元する。構造と作品の意味を別々に検査する。整数項目は符号なし32ビットの整数表記で受け取る。素材は作品と同じディレクトリの `assets/` に用意する。再解析ポイントを経由する素材参照は拒否する。入出力の検査対象に画像の寸法、OBJの内容、補間・再生結果は含めない。
 
 [LoadDocument と SaveDocument](../../Source/Persistence/Public/DocumentIO.h) は作品と別に保存元の絶対パス、原文、検証済みの素材相対パスを保持する。新規保存は素材が揃い、保存先が存在しない場合だけ許す。上書き時には直近の成功結果の Snapshot をそのまま渡す。登録済みの欠損素材は参照を残し、警告を返す。追加した素材が欠損している場合は上書きも拒否する。
 
