@@ -1,4 +1,31 @@
 #include "Composition.h"
+#include "ProjectSetup.h"
+#include <QDir>
+#include <QStringList>
+#include <QStackedWidget>
+#include "Localization.h"
+#include "TimeRuler.h"
+#include <QActionGroup>
+#include <QInputMethodEvent>
+#include <QSettings>
+#include <QScreen>
+#include <QStyle>
+#include <QToolButton>
+#include <QRadioButton>
+#include <QVariant>
+#include <QScrollBar>
+#include <optional>
+#include <QEvent>
+#include <QSizePolicy>
+#include <QAbstractButton>
+#include <QPixmap>
+#include <QIcon>
+#include <QComboBox>
+#include <QRadialGradient>
+#include <QPalette>
+#include <QList>
+#include <QPolygon>
+#include <QScrollArea>
 #include "EditSession.h"
 #include <QAction>
 #include <QApplication>
@@ -58,6 +85,90 @@ namespace GEE::Editor
 
 	namespace
 	{
+		QIcon PresetIcon(const FEffectLayer& Layer)
+		{
+			QPixmap Image(56, 56);
+			Image.setDevicePixelRatio(2);
+			Image.fill(QColor("#171a20"));
+			QPainter Painter(&Image);
+			Painter.setRenderHint(QPainter::Antialiasing);
+			Painter.translate(14, 14);
+			const FArcShape* Arc = std::get_if<FArcShape>(&Layer.Shape);
+			if (!Arc)
+			{
+				Painter.setPen(QPen(QColor("#ffb76e"), 1.4));
+				for (int I = 0; I < 12; ++I)
+				{
+					Painter.drawLine(0, 3, 0, I % 2 ? 7 : 11);
+					Painter.rotate(30);
+				}
+			}
+			else if (Arc->Kind == EArcKind::Ring)
+			{
+				Painter.setPen(QPen(QColor("#86caff"), 1.5));
+				Painter.drawEllipse(QPointF(), 9., 9.);
+			}
+			else
+			{
+				QRadialGradient Light(0, 0, 12);
+				Light.setColorAt(0, QColor("#fff5fe"));
+				Light.setColorAt(.36, QColor("#cb98ff"));
+				Light.setColorAt(1, Qt::transparent);
+				Painter.setBrush(Light);
+				Painter.setPen(Qt::NoPen);
+				Painter.drawEllipse(QPointF(), 12., 12.);
+			}
+			Painter.end();
+			return QIcon(Image);
+		}
+
+		QIcon MediaIcon(QStyle::StandardPixmap Symbol)
+		{
+			QPixmap Image = QApplication::style()->standardIcon(Symbol).pixmap(32, 32);
+			QPainter Painter(&Image);
+			Painter.setCompositionMode(QPainter::CompositionMode_SourceIn);
+			Painter.fillRect(Image.rect(), QColor("#92caff"));
+			Painter.end();
+			return QIcon(Image);
+		}
+
+		QString FailureText(const FLocalization& Strings, EDocumentError Code)
+		{
+			switch (Code)
+			{
+			case EDocumentError::FileAccess:
+				return Strings.Text("Access");
+			case EDocumentError::UnsupportedVersion:
+				return Strings.Text("Version");
+			case EDocumentError::UnsafeAsset:
+				return Strings.Text("Asset");
+			case EDocumentError::Conflict:
+				return Strings.Text("Conflict");
+			case EDocumentError::Verification:
+				return Strings.Text("Verify");
+			case EDocumentError::Replacement:
+				return Strings.Text("Replace");
+			case EDocumentError::ConflictAfterReplacement:
+				return Strings.Text("Replaced");
+			case EDocumentError::BackupCleanup:
+				return Strings.Text("Cleanup");
+			case EDocumentError::OriginalMovedToBackup:
+				return Strings.Text("Backup");
+			default:
+				return Strings.Text("Invalid");
+			}
+		}
+
+		void ShowFailure(QWidget* Parent, const FLocalization& Strings, const FDocumentError& Error)
+		{
+			QMessageBox Dialog(QMessageBox::Warning, "GameEffectEngine", FailureText(Strings, Error.Code),
+			    QMessageBox::Ok, Parent);
+			Dialog.setTextFormat(Qt::PlainText);
+			Dialog.setInformativeText(QString::fromStdString(Error.Location));
+			Dialog.setDetailedText(QString::fromStdString(Error.Reason));
+			Dialog.exec();
+		}
+
 		// 時間軸の目盛と層の発生区間は同じ作品秒の範囲を使う。
 		class FBar final : public QStyledItemDelegate
 		{
@@ -73,7 +184,7 @@ namespace GEE::Editor
 				const int W = R.width();
 				Painter->save();
 				Painter->setClipRect(R);
-				Painter->fillRect(R, QColor("#1c1d21"));
+				Painter->fillRect(R, QColor(Option.state.testFlag(QStyle::State_Selected) ? "#242e39" : "#1c1d21"));
 				for (int I = 0; I <= 10; ++I)
 				{
 					Painter->fillRect(X + W * I / 10, R.top(), 1, R.height(), QColor("#35363b"));
@@ -81,9 +192,18 @@ namespace GEE::Editor
 				const int Start = qRound(Index.data(Qt::UserRole).toDouble() * W);
 				const int End = qRound(Index.data(Qt::UserRole + 1).toDouble() * W);
 				const QColor Color = Index.data(Qt::UserRole + 2).value<QColor>();
-				Painter->fillRect(X + Start, R.top() + 4, End - Start, R.height() - 8, Color.darker(165));
+				Painter->fillRect(X + Start, R.top() + 4, End - Start, R.height() - 8, Color.darker(136));
 				Painter->fillRect(X + Start, R.top() + 4, End - Start, 2, Color);
-				Painter->fillRect(X + qRound(Progress * W), R.top(), 2, R.height(), QColor("#5fc0ff"));
+				const QVariantList Keys = Index.data(Qt::UserRole + 3).toList();
+				Painter->setPen(QColor("#22262c"));
+				Painter->setBrush(QColor("#edf1f5"));
+				for (const QVariant& Key : Keys)
+				{
+					const int K = X + qRound(Key.toDouble() * (W - 1));
+					const int Y = R.center().y();
+					Painter->drawPolygon(QPolygon{QPoint(K, Y - 5), QPoint(K + 5, Y), QPoint(K, Y + 5), QPoint(K - 5, Y)});
+				}
+				Painter->fillRect(X + qRound(Progress * (W - 1)), R.top(), 2, R.height(), QColor("#5fc0ff"));
 				Painter->restore();
 			}
 		};
@@ -91,63 +211,156 @@ namespace GEE::Editor
 		class FEditor final : public QMainWindow
 		{
 		public:
-			explicit FEditor(FLoadedDocument Loaded)
-			    : Presets(Loaded.Document), Session(std::make_unique<FEditSession>(std::move(Loaded)))
+			explicit FEditor(FLocalization& Language) : Strings(Language)
 			{
-				resize(1380, 860);
+				resize(QSize(1460, 920).boundedTo(screen()->availableGeometry().size() - QSize(32, 72)));
 				Title->setTextFormat(Qt::PlainText);
-				Info->setTextFormat(Qt::PlainText);
+				Title->setObjectName("CompositionTitle");
+				Title->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+				setContextMenuPolicy(Qt::PreventContextMenu);
 				setDockOptions(AllowTabbedDocks | AllowNestedDocks);
 				setCorner(Qt::BottomLeftCorner, Qt::BottomDockWidgetArea);
 				setCorner(Qt::BottomRightCorner, Qt::BottomDockWidgetArea);
-				QMenu* File = menuBar()->addMenu("ファイル");
-				File->addAction("開く…", QKeySequence::Open, this, &FEditor::Open);
-				File->addAction("保存", QKeySequence::Save, this, [this]() { Save(false); });
-				File->addAction("名前を付けて保存…", QKeySequence::SaveAs, this, [this]() { Save(true); });
-				QMenu* Edit = menuBar()->addMenu("編集");
-				QAction* Undo = Edit->addAction("取り消し", QKeySequence::Undo, this,
-				                                 [this]() { Finish(Session->Undo()); });
+				QMenu* File = BindText(menuBar()->addMenu(QString()), "File", "title");
+				QAction* NewAction = BindText(File->addAction(QString(), QKeySequence::New, this, &FEditor::NewProject), "New");
+				NewAction->setObjectName("NewProject");
+				QAction* OpenProject = BindText(File->addAction(QString(), QKeySequence::Open, this, &FEditor::Open), "Open");
+				OpenProject->setObjectName("OpenProject");
+				Recent = BindText(File->addMenu(QString()), "Recent", "title");
+				Recent->setObjectName("RecentMenu");
+				QAction* Sample = BindText(File->addAction(QString(), this, [this]() { OpenPath(SamplePath()); }), "Sample");
+				Sample->setObjectName("SampleProject");
+				File->addSeparator();
+				QAction* SaveAction = BindText(File->addAction(QString(), QKeySequence::Save, this, [this]() { Save(false); }), "Save");
+				SaveAction->setObjectName("SaveProject");
+				QAction* SaveAsAction = BindText(File->addAction(QString(), QKeySequence::SaveAs, this, [this]() { Save(true); }), "SaveAs");
+				QMenu* Edit = BindText(menuBar()->addMenu(QString()), "Edit", "title");
+				QAction* Undo = BindText(Edit->addAction(QString(), QKeySequence::Undo, this,
+				    [this]() { Finish(Session->Undo()); }), "Undo");
 				Undo->setObjectName("Undo");
-				QAction* Redo = Edit->addAction("やり直し", QKeySequence::Redo, this,
-				                                 [this]() { Finish(Session->Redo()); });
+				QAction* Redo = BindText(Edit->addAction(QString(), QKeySequence::Redo, this,
+				    [this]() { Finish(Session->Redo()); }), "Redo");
 				Redo->setObjectName("Redo");
-				View = menuBar()->addMenu("ウィンドウ");
-				QToolBar* Tools = addToolBar("ツール");
+				View = BindText(menuBar()->addMenu(QString()), "Window", "title");
+				QMenu* Preferences = BindText(menuBar()->addMenu(QString()), "Preferences", "title");
+				QMenu* Languages = BindText(Preferences->addMenu(QString()), "Language", "title");
+				QActionGroup* Group = new QActionGroup(this);
+				for (bool bJapanese : {true, false})
+				{
+					QAction* Choice = BindText(Languages->addAction(QString()), bJapanese ? "Japanese" : "English");
+					Choice->setObjectName(bJapanese ? "ja-JP" : "en-US");
+					Choice->setCheckable(true);
+					Group->addAction(Choice);
+					Choice->setChecked(Strings.IsJapanese() == bJapanese);
+					connect(Choice, &QAction::triggered, this, [this, bJapanese]()
+					{
+						PendingLanguage = bJapanese;
+						ApplyLanguage();
+					});
+				}
+				QToolBar* Tools = BindText(addToolBar(QString()), "Tools", "windowTitle");
 				Tools->setMovable(false);
-				Tools->addWidget(new QLabel("   GEE    /    EDITOR     "));
+				Tools->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
+				QLabel* Brand = new QLabel("  GameEffectEngine   ");
+				Brand->setObjectName("Brand");
+				Tools->addWidget(Brand);
+				Tools->addSeparator();
 				Tools->addAction(Undo);
 				Tools->addAction(Redo);
 				Tools->addSeparator();
-				Tools->addAction("前のコマ", this, [this]() { Step(-1); });
-				Play = Tools->addAction("▶  再生", this, &FEditor::Toggle);
+				QAction* Previous = BindText(Tools->addAction(MediaIcon(QStyle::SP_MediaSkipBackward), QString(),
+				    this, [this]() { Step(-1); }), "Previous");
+				Play = Tools->addAction(QString(), this, &FEditor::Toggle);
 				Play->setShortcut(QKeySequence(Qt::Key_Space));
-				Tools->addAction("次のコマ", this, [this]() { Step(1); });
-				QAction* Grid = Tools->addAction("グリッド");
-				Grid->setCheckable(true);
-				Grid->setChecked(true);
-				connect(Grid, &QAction::toggled, Canvas, &FComposition::SetGrid);
-				Tools->addSeparator();
-				Tools->addWidget(new QLabel("     標準   /   2D 正面   ·   CPU Preview"));
+				QAction* NextFrame = BindText(Tools->addAction(MediaIcon(QStyle::SP_MediaSkipForward), QString(),
+				    this, [this]() { Step(1); }), "Next");
+				QWidget* Spacer = new QWidget;
+				Spacer->setStyleSheet("background: transparent;");
+				Spacer->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Preferred);
+				Tools->addWidget(Spacer);
+				QLabel* Workspace = BindText(new QLabel, "Standard");
+				Workspace->setObjectName("Workspace");
+				Tools->addWidget(Workspace);
 				QWidget* Center = new QWidget;
 				QVBoxLayout* Layout = new QVBoxLayout(Center);
 				Layout->setContentsMargins(0, 0, 0, 0);
 				Layout->addWidget(Title);
 				Layout->addWidget(Canvas, 1);
+				QHBoxLayout* Footer = new QHBoxLayout;
+				Footer->setContentsMargins(8, 2, 8, 2);
+				QCheckBox* Grid = BindText(new QCheckBox, "Grid");
+				Grid->setChecked(true);
+				connect(Grid, &QCheckBox::toggled, Canvas, &FComposition::SetGrid);
+				Footer->addWidget(Grid);
+				QComboBox* Zoom = new QComboBox;
+				for (int Percent : {50, 75, 100, 150, 200})
+				{
+					Zoom->addItem(QString::number(Percent) + "%", Percent);
+				}
+				Zoom->setCurrentIndex(2);
+				connect(Zoom, &QComboBox::currentIndexChanged, this, [this, Zoom](int Index)
+				{
+					Canvas->SetZoom(Zoom->itemData(Index).toDouble() / 100.);
+				});
+				Footer->addWidget(Zoom);
+				Footer->addStretch();
+				Perspective->setObjectName("Perspective");
+				Perspective->setChecked(true);
+				Canvas->setObjectName("Viewport");
+				Grid->setObjectName("Grid");
+				Footer->addWidget(BindText(Perspective, "Perspective"));
+				QRadioButton* Front = BindText(new QRadioButton, "Front");
+				Front->setObjectName("Front");
+				Footer->addWidget(Front);
+				BindText(Perspective, "OrbitHint", "toolTip");
+				connect(Perspective, &QRadioButton::toggled, Canvas, &FComposition::SetPerspective);
+				Footer->addWidget(BindText(new QLabel, "Preview"));
+				Layout->addLayout(Footer);
 				Canvas->setMinimumSize(320, 200);
-				setCentralWidget(Center);
+				Pages->addWidget(BuildStart(NewAction, OpenProject, Sample));
+				Pages->addWidget(Center);
+				setCentralWidget(Pages);
+				ProjectActions = {SaveAction, SaveAsAction, Undo, Redo, Previous, NextFrame, Play};
+				for (QAction* Action : ProjectActions)
+				{
+					Action->setEnabled(false);
+				}
+				Tools->hide();
+				ProjectTools = Tools;
+				View->setEnabled(false);
 				BuildProject();
 				BuildControls();
 				BuildTimeline();
+				for (QDockWidget* Dock : ProjectDocks)
+				{
+					Dock->hide();
+				}
+				setWindowTitle("GameEffectEngine");
+				qApp->installEventFilter(this);
+				UpdatePlay();
+				Canvas->SetErrorText(Strings.Text("PreviewError"));
 				connect(&Timer, &QTimer::timeout, this, [this]()
 				{
 					const double Seconds = std::fmod(Start + static_cast<double>(Clock.elapsed()) / 1000., Document().DurationSeconds);
 					Cursor->setValue(qRound(Seconds * Cursor->maximum() / Document().DurationSeconds));
 				});
-				Cursor->setValue(4700);
-				Refresh();
+				Pages->setCurrentIndex(0);
 			}
 
 		protected:
+			bool eventFilter(QObject* Object, QEvent* Event) override
+			{
+				if (Event->type() == QEvent::InputMethod)
+				{
+					bComposing = !static_cast<QInputMethodEvent*>(Event)->preeditString().isEmpty();
+				}
+				if (PendingLanguage && (Event->type() == QEvent::InputMethod || Event->type() == QEvent::MouseButtonRelease))
+				{
+					QTimer::singleShot(0, this, &FEditor::ApplyLanguage);
+				}
+				return QMainWindow::eventFilter(Object, Event);
+			}
+
 			void closeEvent(QCloseEvent* Event) override
 			{
 				if (!CanLeave())
@@ -157,6 +370,60 @@ namespace GEE::Editor
 			}
 
 		private:
+			struct FCaption
+			{
+				QObject* Object;
+				QString Key;
+				const char* Property;
+			};
+
+			// 登録対象はウィンドウと同じ寿命の部品だけ。作品から生成する行は含めない。
+			template<typename T>
+			T* BindText(T* Object, const QString& Key, const char* Property = "text")
+			{
+				Captions.append(FCaption{Object, Key, Property});
+				Object->setProperty(Property, CaptionText(Object, Key));
+				return Object;
+			}
+
+			QString CaptionText(QObject* Object, const QString& Key) const
+			{
+				// ドック見出しとウィンドウメニューでアクセスキー記号を二重化する。
+				return qobject_cast<QDockWidget*>(Object) ? Strings.Text(Key).replace("&", "&&") : Strings.Text(Key);
+			}
+
+			void ApplyLanguage()
+			{
+				if (!PendingLanguage || bComposing || QApplication::mouseButtons() != Qt::NoButton)
+				{
+					return;
+				}
+				Strings.Select(*PendingLanguage);
+				PendingLanguage.reset();
+				for (const FCaption& Entry : Captions)
+				{
+					Entry.Object->setProperty(Entry.Property, CaptionText(Entry.Object, Entry.Key));
+				}
+				UpdatePlay();
+				if (Session)
+				{
+					UpdateLabels();
+					UpdateProposal();
+				}
+				FilterPresets();
+				Canvas->SetErrorText(Strings.Text("PreviewError"));
+				if (!StatusKey.isEmpty() && !statusBar()->currentMessage().isEmpty())
+				{
+					statusBar()->showMessage(Strings.Text(StatusKey), 3000);
+				}
+			}
+
+			void Status(const QString& Key)
+			{
+				StatusKey = Key;
+				statusBar()->showMessage(Strings.Text(Key), 4000);
+			}
+
 			const FEffectDocument& Document() const
 			{
 				return Session->Document();
@@ -164,52 +431,129 @@ namespace GEE::Editor
 
 			QWidget* Panel(const QString& PanelName, Qt::DockWidgetArea Area, int Width)
 			{
-				QDockWidget* Dock = new QDockWidget(PanelName, this);
+				QDockWidget* Dock = BindText(new QDockWidget(this), PanelName, "windowTitle");
+				Dock->setObjectName(PanelName);
 				QWidget* Body = new QWidget;
 				Body->setMinimumWidth(Width);
 				Dock->setWidget(Body);
 				addDockWidget(Area, Dock);
+				ProjectDocks.append(Dock);
 				View->addAction(Dock->toggleViewAction());
 				return Body;
 			}
 
 			void BuildProject()
 			{
-				QVBoxLayout* Project = new QVBoxLayout(Panel("プロジェクト", Qt::LeftDockWidgetArea, 205));
+				QVBoxLayout* Project = new QVBoxLayout(Panel("Project", Qt::LeftDockWidgetArea, 220));
+				Info->setTextFormat(Qt::PlainText);
+				Info->setObjectName("ProjectName");
+				Info->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
 				Project->addWidget(Info);
-				Info->setWordWrap(true);
-				QPushButton* Load = new QPushButton("作品を開く…");
-				QPushButton* Write = new QPushButton("作品を保存");
-				Project->addWidget(Load);
-				Project->addWidget(Write);
+				Project->addWidget(Metadata);
+				QHBoxLayout* Files = new QHBoxLayout;
+				QPushButton* Load = BindText(new QPushButton, "Open");
+				QPushButton* Write = BindText(new QPushButton, "Save");
+				Files->addWidget(Load);
+				Files->addWidget(Write);
+				Project->addLayout(Files);
 				connect(Load, &QPushButton::clicked, this, &FEditor::Open);
 				connect(Write, &QPushButton::clicked, this, [this]() { Save(false); });
 				Project->addStretch();
-				QVBoxLayout* Library = new QVBoxLayout(Panel("エフェクト＆プリセット", Qt::LeftDockWidgetArea, 205));
-				Library->addWidget(new QLabel("レイヤーを追加"));
-				for (const FEffectLayer& Layer : Presets.Layers)
+				QVBoxLayout* Library = new QVBoxLayout(Panel("Library", Qt::LeftDockWidgetArea, 220));
+				Search->setObjectName("PresetSearch");
+				Library->addWidget(BindText(Search, "Search", "placeholderText"));
+				connect(Search, &QLineEdit::textChanged, this, &FEditor::FilterPresets);
+				for (const FEffectLayer& Layer : Presets)
 				{
-					QPushButton* Add = new QPushButton("＋   " + QString::fromStdString(Layer.Name));
-					Library->addWidget(Add);
-					connect(Add, &QPushButton::clicked, this, [this, Layer]()
+					QPushButton* Add = new QPushButton;
+					Add->setObjectName("Preset");
+					const std::string& Id = Layer.LayerId.Value;
+					if (Id == "sparks" || Id == "ring" || Id == "flash")
 					{
-						ApplyCommand(FAdd{Layer});
+						BindText(Add, Id == "sparks" ? "Sparks" : (Id == "ring" ? "Ring" : "Flash"));
+					}
+					else
+					{
+						Add->setText(QString::fromStdString(Layer.Name));
+					}
+					Add->setIcon(PresetIcon(Layer));
+					Add->setIconSize(QSize(28, 28));
+					PresetButtons.append(Add);
+					Library->addWidget(Add);
+					connect(Add, &QPushButton::clicked, this, [this, &Layer]()
+					{
+						FEffectLayer Added = Layer;
+						Added.EndTimeSeconds = std::min(Added.EndTimeSeconds, Document().DurationSeconds);
+						ApplyCommand(FAdd{std::move(Added)});
 					});
 				}
 				Library->addStretch();
+				Library->addWidget(BindText(new QLabel, "PresetHint"));
+			}
+
+			void FilterPresets()
+			{
+				for (QPushButton* Button : PresetButtons)
+				{
+					Button->setVisible(Button->text().contains(Search->text(), Qt::CaseInsensitive));
+				}
 			}
 
 			void BuildControls()
 			{
-				QFormLayout* Form = new QFormLayout(Panel("エフェクトコントロール", Qt::RightDockWidgetArea, 268));
-				Form->setVerticalSpacing(10);
-				Form->addRow("レイヤー", Name);
-				Form->addRow(Visible, Locked);
-				Form->addRow("発生数", Count);
-				Form->addRow("発光", Intensity);
-				Form->addRow("色　R", Red);
-				Form->addRow("　　G", Green);
-				Form->addRow("　　B", Blue);
+				QWidget* Controls = Panel("Controls", Qt::RightDockWidgetArea, 282);
+				QVBoxLayout* Layout = new QVBoxLayout(Controls);
+				Layout->setContentsMargins(0, 0, 0, 0);
+				ControlPages = new QStackedWidget;
+				Layout->addWidget(ControlPages);
+				QLabel* Empty = BindText(new QLabel, "NoSelection");
+				Empty->setAlignment(Qt::AlignCenter);
+				ControlPages->addWidget(Empty);
+				QScrollArea* Scroll = new QScrollArea;
+				Scroll->setFrameShape(QFrame::NoFrame);
+				Scroll->setWidgetResizable(true);
+				ControlPages->addWidget(Scroll);
+				QWidget* Body = new QWidget;
+				Scroll->setWidget(Body);
+				QFormLayout* Form = new QFormLayout(Body);
+				Form->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
+				Form->setVerticalSpacing(3);
+				Form->setContentsMargins(7, 5, 7, 5);
+				Form->addRow(BindText(new QLabel, "Layer"), Name);
+				Form->addRow(BindText(Visible, "Visible"), BindText(Locked, "Lock"));
+				QToolButton* Emission = BindText(new QToolButton, "Emission");
+				Emission->setObjectName("Section");
+				Form->addRow(Emission);
+				Form->addRow(BindText(new QLabel, "Count"), Count);
+				QToolButton* Surface = BindText(new QToolButton, "Surface");
+				Surface->setObjectName("Section");
+				Form->addRow(Surface);
+				Form->addRow(BindText(new QLabel, "Intensity"), Intensity);
+				Form->addRow(BindText(new QLabel, "Red"), Red);
+				Form->addRow(BindText(new QLabel, "Green"), Green);
+				Form->addRow(BindText(new QLabel, "Blue"), Blue);
+				for (QToolButton* Section : {Emission, Surface})
+				{
+					Section->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
+					Section->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Preferred);
+					Section->setCheckable(true);
+					Section->setChecked(true);
+					Section->setArrowType(Qt::DownArrow);
+					connect(Section, &QToolButton::toggled, Form, [this, Section, Form, Emission](bool bExpanded)
+					{
+						Section->setArrowType(bExpanded ? Qt::DownArrow : Qt::RightArrow);
+						if (Section == Emission)
+						{
+							Form->setRowVisible(Count, bExpanded);
+							return;
+						}
+						for (QDoubleSpinBox* Field : {Intensity, Red, Green, Blue})
+						{
+							Form->setRowVisible(Field, bExpanded);
+						}
+					});
+				}
+				Name->setObjectName("LayerName");
 				Count->setObjectName("BurstCount");
 				Locked->setObjectName("Lock");
 				Halve->setObjectName("Halve");
@@ -246,12 +590,27 @@ namespace GEE::Editor
 				Bind(Red, "surface.color.r");
 				Bind(Green, "surface.color.g");
 				Bind(Blue, "surface.color.b");
-				QVBoxLayout* Assistant = new QVBoxLayout(Panel("AI アシスタント  /  固定提案", Qt::RightDockWidgetArea, 268));
+				QVBoxLayout* Assistant = new QVBoxLayout(Panel("Assistant", Qt::RightDockWidgetArea, 282));
+				Assistant->setSpacing(4);
+				Assistant->setContentsMargins(8, 4, 8, 6);
+				Assistant->addWidget(BindText(new QLabel, "Offline"));
 				Assistant->addWidget(Proposal);
-				Assistant->addWidget(Halve);
-				Assistant->addWidget(Accept);
-				Assistant->addWidget(Discard);
-				Assistant->addStretch();
+				Proposal->setTextFormat(Qt::PlainText);
+				Proposal->setObjectName("Proposal");
+				Proposal->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+				Assistant->addWidget(BindText(Halve, "Halve"));
+				Compare->setObjectName("Compare");
+				Assistant->addWidget(Compare);
+				QHBoxLayout* Actions = new QHBoxLayout;
+				Actions->addWidget(BindText(Discard, "Discard"));
+				Actions->addWidget(BindText(Accept, "Accept"));
+				Assistant->addLayout(Actions);
+				connect(Compare, &QPushButton::clicked, this, [this]()
+				{
+					bOriginal = !bOriginal;
+					UpdateProposal();
+					ShowDocument();
+				});
 				connect(Halve, &QPushButton::clicked, this, &FEditor::Propose);
 				connect(Accept, &QPushButton::clicked, this, [this]() { Finish(Session->Accept(Request)); });
 				connect(Discard, &QPushButton::clicked, this, [this]()
@@ -270,9 +629,14 @@ namespace GEE::Editor
 			}
 			void BuildTimeline()
 			{
-				QVBoxLayout* Layout = new QVBoxLayout(Panel("レイヤー   /   タイムライン", Qt::BottomDockWidgetArea, 400));
+				QVBoxLayout* Layout = new QVBoxLayout(Panel("Timeline", Qt::BottomDockWidgetArea, 400));
 				QHBoxLayout* Ruler = new QHBoxLayout;
-				Stamp->setFixedWidth(223);
+				Layout->setContentsMargins(0, 0, 0, 0);
+				Layout->setSpacing(0);
+				Ruler->setSpacing(0);
+				Stamp->setFixedWidth(248);
+				Stamp->setObjectName("Time");
+				Stamp->setAlignment(Qt::AlignCenter);
 				Ruler->addWidget(Stamp);
 				Ruler->addWidget(Cursor);
 				Cursor->setRange(0, 10000);
@@ -284,7 +648,12 @@ namespace GEE::Editor
 				Rows->setColumnCount(2);
 				Rows->horizontalHeader()->hide();
 				Rows->verticalHeader()->hide();
-				Rows->setColumnWidth(0, 227);
+				Rows->setFrameShape(QFrame::NoFrame);
+				Rows->setColumnWidth(0, Stamp->width());
+				Rows->verticalHeader()->setDefaultSectionSize(27);
+				Rows->setAlternatingRowColors(true);
+				Rows->setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOn);
+				Ruler->addSpacing(Rows->verticalScrollBar()->sizeHint().width());
 				Rows->horizontalHeader()->setStretchLastSection(true);
 				Rows->setSelectionBehavior(QAbstractItemView::SelectRows);
 				Rows->setSelectionMode(QAbstractItemView::SingleSelection);
@@ -319,9 +688,21 @@ namespace GEE::Editor
 			{
 				if (!Result)
 				{
-					statusBar()->showMessage(QString::fromStdString(Result.error().Reason), 5000);
+					Status("EditError");
 				}
 				Refresh();
+			}
+
+			void UpdateLabels()
+			{
+				const FEffectDocument& Doc = Document();
+				const QString Label = QString::fromStdString(Doc.Name);
+				Title->setText("  " + Strings.Text("Composition") + "     /     " + Label);
+				Title->setToolTip(Label.toHtmlEscaped());
+				Info->setText(Label);
+				Info->setToolTip(Label.toHtmlEscaped());
+				Metadata->setText(Strings.Text("Metadata").arg(Doc.Resolution[0]).arg(Doc.Resolution[1])
+				    .arg(Doc.FramesPerSecond).arg(Doc.DurationSeconds).arg(Doc.Layers.size()));
 			}
 
 			void Refresh()
@@ -330,10 +711,10 @@ namespace GEE::Editor
 				const FEffectDocument& Doc = Document();
 				const QString Label = QString::fromStdString(Doc.Name);
 				setWindowTitle(Label + (Session->IsDirty() ? " *" : "") + "   —   GameEffectEngine Editor");
-				Title->setText("   コンポジション     /     " + Label);
-				Info->setText(Label + QString("\n\n%1 × %2     %3 fps\n%4 秒    /    %5 レイヤー")
-				    .arg(Doc.Resolution[0]).arg(Doc.Resolution[1]).arg(Doc.FramesPerSecond)
-				    .arg(Doc.DurationSeconds).arg(Doc.Layers.size()));
+				UpdateLabels();
+				Cursor->Duration = Doc.DurationSeconds;
+				Cursor->update();
+				const FScope Scope = Session->Scope();
 				Rows->setRowCount(0);
 				const std::array<QColor, 4> Colors{QColor("#f4ab65"), QColor("#68b9f5"),
 				                                   QColor("#bc97ee"), QColor("#66cbb8")};
@@ -344,15 +725,28 @@ namespace GEE::Editor
 					const int Row = Rows->rowCount();
 					Rows->insertRow(Row);
 					const QColor Tint = Colors[static_cast<std::size_t>(Row) % Colors.size()];
-					const bool bLocked = std::ranges::contains(Session->Scope().Locks, FLock{Layer.LayerId, {}});
+					const bool bLocked = std::ranges::contains(Scope.Locks, FLock{Layer.LayerId, {}});
 					QTableWidgetItem* Item = new QTableWidgetItem(QString("  %1    %2   %3%4").arg(Row + 1)
-					    .arg(Layer.bIsVisible ? "●" : "○", QString::fromStdString(Layer.Name), bLocked ? "  [鍵]" : ""));
+					    .arg(Layer.bIsVisible ? "●" : "○", QString::fromStdString(Layer.Name), bLocked ? "  [L]" : ""));
+					Item->setToolTip(QString::fromStdString(Layer.Name).toHtmlEscaped());
 					Item->setForeground(Tint);
 					Rows->setItem(Row, 0, Item);
 					QTableWidgetItem* Bar = new QTableWidgetItem;
 					Bar->setData(Qt::UserRole, Layer.StartTimeSeconds / Doc.DurationSeconds);
 					Bar->setData(Qt::UserRole + 1, Layer.EndTimeSeconds / Doc.DurationSeconds);
 					Bar->setData(Qt::UserRole + 2, Tint);
+					QVariantList Keys;
+					for (const FEffectTrack& Track : Layer.Tracks)
+					{
+						if (Track.TimeAxis == ETimeAxis::Seconds)
+						{
+							for (const FEffectKey& Key : Track.Keys)
+							{
+								Keys.append(Key.Time / Doc.DurationSeconds);
+							}
+						}
+					}
+					Bar->setData(Qt::UserRole + 3, Keys);
 					Rows->setItem(Row, 1, Bar);
 					if (Layer.LayerId == Id)
 					{
@@ -371,6 +765,7 @@ namespace GEE::Editor
 			void Inspect()
 			{
 				const bool bSelected = Rows->currentRow() >= 0;
+				ControlPages->setCurrentIndex(bSelected ? 1 : 0);
 				const bool bLocked = std::ranges::contains(Session->Scope().Locks, FLock{Target(), {}});
 				Locked->setChecked(bLocked);
 				Locked->setEnabled(bSelected);
@@ -392,12 +787,28 @@ namespace GEE::Editor
 				Set(Red, Layer ? Layer->Surface.Color[0] : 0, Layer && !bLocked);
 				Set(Green, Layer ? Layer->Surface.Color[1] : 0, Layer && !bLocked);
 				Set(Blue, Layer ? Layer->Surface.Color[2] : 0, Layer && !bLocked);
+				UpdateProposal();
+			}
+
+			void UpdateProposal()
+			{
 				const bool bPending = Session->Candidate(false) != nullptr;
-				Halve->setEnabled(Burst && Burst->BurstCount && !bLocked && !bPending);
+				Halve->setEnabled(Count->isEnabled() && Count->value() > 0 && !bPending);
 				Accept->setEnabled(bPending);
 				Discard->setEnabled(bPending);
-				Proposal->setText(bPending && Burst ? QString("提案を表示中　%1 → %2 個")
-				    .arg(Burst->BurstCount).arg(Burst->BurstCount / 2) : (Burst ? QString("選択中の層で変更を試す") : QString("一括発生の層を選択")));
+				Halve->setVisible(!bPending);
+				Compare->setVisible(bPending);
+				Compare->setText(Strings.Text(bOriginal ? "Candidate" : "Compare"));
+				if (Rows->currentRow() < 0)
+				{
+					Proposal->setText(Strings.Text("Idle"));
+				}
+				else
+				{
+					Proposal->setText(bPending ? Strings.Text("Difference").arg(OriginalCount).arg(OriginalCount / 2)
+					    : (Locked->isChecked() ? Strings.Text("Locked") : (Count->isEnabled() ? Name->text() : Strings.Text("Choose"))));
+				}
+				Proposal->setToolTip(Proposal->text().toHtmlEscaped());
 			}
 
 			void Propose()
@@ -405,18 +816,20 @@ namespace GEE::Editor
 				const std::expected<std::string, FValidationError> Id = Session->BeginRequest(EMode::Edit);
 				if (!Id)
 				{
-					statusBar()->showMessage(QString::fromStdString(Id.error().Reason), 4000);
+					Status("RequestError");
 					return;
 				}
 				Request = *Id;
+				bOriginal = false;
+				OriginalCount = static_cast<std::uint32_t>(Count->value());
 				const std::array<FCommand, 1> Commands{FSet{Target(), "emit.count", "count",
-				                                            static_cast<std::uint32_t>(Count->value()) / 2}};
+				                                            OriginalCount / 2}};
 				Finish(Session->Propose(Request, Commands));
 			}
 
 			void ShowDocument()
 			{
-				if (Session->Candidate(false))
+				if (!bOriginal && Session->Candidate(false))
 				{
 					const std::expected<FEffectDocument, FValidationError> Candidate = Session->Preview(false);
 					if (Candidate)
@@ -452,10 +865,16 @@ namespace GEE::Editor
 				Cursor->setValue(qRound(Position * Cursor->maximum()));
 			}
 
+			void UpdatePlay()
+			{
+				Play->setText(Strings.Text(Timer.isActive() ? "Pause" : "Play"));
+				Play->setIcon(MediaIcon(Timer.isActive() ? QStyle::SP_MediaPause : QStyle::SP_MediaPlay));
+			}
+
 			void Stop()
 			{
 				Timer.stop();
-				Play->setText("▶  再生");
+				UpdatePlay();
 			}
 
 			void Toggle()
@@ -468,16 +887,16 @@ namespace GEE::Editor
 				Start = Time();
 				Clock.start();
 				Timer.start(16);
-				Play->setText("Ⅱ  停止");
+				UpdatePlay();
 			}
 
 			bool Save(bool bNew)
 			{
 				Stop();
 				QString Path;
-				if (bNew || bSample)
+				if (bNew || bNeedsPath)
 				{
-					Path = QFileDialog::getSaveFileName(this, "新しいファイルに保存", "Effect.gee.json",
+					Path = QFileDialog::getSaveFileName(this, Strings.Text("SaveNew"), "Effect.gee.json",
 					                                    "GameEffectEngine (*.json)");
 					if (Path.isEmpty())
 					{
@@ -489,89 +908,269 @@ namespace GEE::Editor
 					}
 					if (QFileInfo::exists(Path))
 					{
-						QMessageBox::warning(this, "保存", "別名保存では新しいファイル名を指定してください。");
+						QMessageBox::warning(this, Strings.Text("Save"), Strings.Text("Exists"));
 						return false;
 					}
 				}
 				const std::expected<void, FDocumentError> Result = Session->Save(std::filesystem::path(Path.toStdWString()));
 				if (!Result)
 				{
-					QMessageBox::warning(this, "保存", QString::fromStdString(Result.error().Reason));
+					ShowFailure(this, Strings, Result.error());
 					return false;
 				}
-				bSample = false;
+				if (!Path.isEmpty())
+				{
+					bNeedsPath = false;
+					Remember(Path);
+				}
 				Refresh();
-				statusBar()->showMessage("確定した作品を保存しました", 3000);
+				Status("Saved");
 				return true;
 			}
 
 			bool CanLeave()
 			{
 				Stop();
-				if (!Session->IsDirty())
+				if (!Session || !Session->IsDirty())
 				{
 					return true;
 				}
-				const QMessageBox::StandardButton Choice = QMessageBox::question(this, "未保存の変更",
-				    "変更を保存しますか？", QMessageBox::Save | QMessageBox::Discard | QMessageBox::Cancel);
+				QMessageBox Dialog(QMessageBox::Question, Strings.Text("Unsaved"), Strings.Text("Confirm"),
+				    QMessageBox::Save | QMessageBox::Discard | QMessageBox::Cancel, this);
+				Dialog.button(QMessageBox::Save)->setText(Strings.Text("Save"));
+				Dialog.button(QMessageBox::Discard)->setText(Strings.Text("Discard"));
+				Dialog.button(QMessageBox::Cancel)->setText(Strings.Text("Cancel"));
+				Dialog.setDefaultButton(QMessageBox::Save);
+				const int Choice = Dialog.exec();
 				return Choice == QMessageBox::Discard || (Choice == QMessageBox::Save && Save(false));
+			}
+
+			static QString SamplePath()
+			{
+				return QCoreApplication::applicationDirPath() + "/SolarBurst.gee.json";
+			}
+
+			QWidget* BuildStart(QAction* NewProject, QAction* OpenProject, QAction* Sample)
+			{
+				QWidget* StartPage = new QWidget;
+				StartPage->setObjectName("StartPage");
+				QVBoxLayout* Layout = new QVBoxLayout(StartPage);
+				Layout->setContentsMargins(30, 20, 30, 20);
+				Layout->addStretch();
+				QWidget* Home = new QWidget;
+				Home->setMaximumWidth(780);
+				Home->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Preferred);
+				QVBoxLayout* Content = new QVBoxLayout(Home);
+				Content->setSpacing(14);
+				QLabel* Wordmark = new QLabel("GameEffectEngine");
+				Wordmark->setObjectName("Wordmark");
+				Content->addWidget(Wordmark);
+				QHBoxLayout* Commands = new QHBoxLayout;
+				Commands->setSpacing(10);
+				for (QAction* Action : {NewProject, OpenProject, Sample})
+				{
+					QPushButton* Button = new QPushButton(Action->text());
+					Button->setObjectName(Action == NewProject ? "StartNew" : "StartAction");
+					Button->setIcon(MediaIcon(Action == NewProject ? QStyle::SP_FileIcon :
+					    (Action == Sample ? QStyle::SP_MediaPlay : QStyle::SP_DirOpenIcon)));
+					connect(Button, &QPushButton::clicked, Action, &QAction::trigger);
+					connect(Action, &QAction::changed, Button, [Button, Action]() { Button->setText(Action->text()); });
+					Commands->addWidget(Button, 1);
+				}
+				Content->addLayout(Commands);
+				Content->addSpacing(16);
+				QLabel* Heading = BindText(new QLabel, "Recent");
+				Heading->setObjectName("RecentHeading");
+				Content->addWidget(Heading);
+				QScrollArea* List = new QScrollArea;
+				List->setWidgetResizable(true);
+				List->setFrameShape(QFrame::NoFrame);
+				List->setFixedHeight(186);
+				QWidget* RowsBody = new QWidget;
+				QVBoxLayout* Items = new QVBoxLayout(RowsBody);
+				Items->setContentsMargins(0, 0, 0, 0);
+				Items->setSpacing(2);
+				List->setWidget(RowsBody);
+				Content->addWidget(List);
+				const QStringList Paths = RecentPaths();
+				if (Paths.isEmpty())
+				{
+					QLabel* Empty = BindText(new QLabel, "NoRecent");
+					Empty->setObjectName("NoRecent");
+					Empty->setAlignment(Qt::AlignCenter);
+					Items->addWidget(Empty);
+				}
+				for (const QString& Path : Paths)
+				{
+					QPushButton* Button = new QPushButton(QDir::toNativeSeparators(Path).replace("&", "&&"));
+					Button->setObjectName("RecentEntry");
+					Button->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+					Button->setToolTip(Path.toHtmlEscaped());
+					connect(Button, &QPushButton::clicked, this, [this, Path]() { OpenPath(Path); });
+					Items->addWidget(Button);
+				}
+				if (!Paths.isEmpty())
+				{
+					Items->addStretch();
+				}
+				UpdateRecent(Paths);
+				QHBoxLayout* Center = new QHBoxLayout;
+				Center->addStretch(1);
+				Center->addWidget(Home, 9);
+				Center->addStretch(1);
+				Layout->addLayout(Center);
+				Layout->addStretch();
+				return StartPage;
+			}
+
+			QStringList RecentPaths() const
+			{
+				return QSettings().value("RecentProjects").toStringList();
+			}
+
+			void UpdateRecent(const QStringList& Paths)
+			{
+				Recent->clear();
+				Recent->setEnabled(!Paths.isEmpty());
+				for (const QString& Path : Paths)
+				{
+					Recent->addAction(QDir::toNativeSeparators(Path).replace("&", "&&"), this,
+					    [this, Path]() { OpenPath(Path); });
+				}
+			}
+
+			void Remember(const QString& Path)
+			{
+				constexpr int RecentLimit = 8;
+				QStringList Paths = RecentPaths();
+				const QString Absolute = QFileInfo(Path).absoluteFilePath();
+				Paths.removeIf([&Absolute](const QString& Item) { return Item.compare(Absolute, Qt::CaseInsensitive) == 0; });
+				Paths.prepend(Absolute);
+				Paths = Paths.mid(0, RecentLimit);
+				QSettings().setValue("RecentProjects", Paths);
+				// 操作中のメニュー項目をシグナル処理の途中で破棄しない。
+				QTimer::singleShot(0, this, [this]() { UpdateRecent(RecentPaths()); });
+			}
+
+			void Activate(FLoadedDocument Loaded, bool bRequireSaveAs)
+			{
+				Session = std::make_unique<FEditSession>(std::move(Loaded));
+				bNeedsPath = bRequireSaveAs;
+				Perspective->setChecked(true);
+				Canvas->ResetCamera();
+				Request.clear();
+				bOriginal = false;
+				if (Pages->currentIndex() == 0)
+				{
+					Pages->widget(0)->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Ignored);
+					Pages->setCurrentIndex(1);
+					ProjectTools->show();
+					setContextMenuPolicy(Qt::DefaultContextMenu);
+					View->setEnabled(true);
+					for (QAction* Action : ProjectActions)
+					{
+						Action->setEnabled(true);
+					}
+					for (QDockWidget* Dock : ProjectDocks)
+					{
+						Dock->show();
+					}
+				}
+				const QSignalBlocker Block(Cursor);
+				Cursor->setValue(0);
+				Refresh();
+			}
+
+			void NewProject()
+			{
+				Stop();
+				std::optional<FEffectDocument> Created = CreateProject(this, Strings);
+				if (Created && CanLeave())
+				{
+					Activate(FLoadedDocument{std::move(*Created), {}}, true);
+				}
 			}
 
 			void Open()
 			{
-				if (!CanLeave())
+				Stop();
+				const QString Path = QFileDialog::getOpenFileName(this, Strings.Text("Open"), {}, "GameEffectEngine (*.json)");
+				if (!Path.isEmpty())
 				{
-					return;
+					OpenPath(Path);
 				}
-				const QString Path = QFileDialog::getOpenFileName(this, "作品を開く", {}, "GameEffectEngine (*.json)");
-				if (Path.isEmpty())
+			}
+
+			void OpenPath(const QString& Path)
+			{
+				if (!CanLeave())
 				{
 					return;
 				}
 				std::expected<FLoadedDocument, FDocumentError> Next = LoadDocument(std::filesystem::path(Path.toStdWString()));
 				if (!Next)
 				{
-					QMessageBox::warning(this, "読込", QString::fromStdString(Next.error().Reason));
+					ShowFailure(this, Strings, Next.error());
 					return;
 				}
 				for (const FEffectLayer& Layer : Next->Document.Layers)
 				{
 					if (!std::holds_alternative<FArcShape>(Layer.Shape) && !std::holds_alternative<FPlaneShape>(Layer.Shape))
 					{
-						QMessageBox::warning(this, "読込", "先行版で表示できる形状は円形と平面です。");
+						QMessageBox::warning(this, Strings.Text("Open"), Strings.Text("Unsupported"));
 						return;
 					}
 				}
-				Session = std::make_unique<FEditSession>(std::move(*Next));
-				bSample = false;
-				Cursor->setValue(0);
-				Refresh();
+				const bool bSample = QFileInfo(Path) == QFileInfo(SamplePath());
+				Activate(std::move(*Next), bSample);
+				if (!bSample)
+				{
+					Remember(Path);
+				}
 			}
 
-			FEffectDocument Presets;
+			QStackedWidget* Pages = new QStackedWidget;
+			QStackedWidget* ControlPages = nullptr;
+			QMenu* Recent = nullptr;
+			QToolBar* ProjectTools = nullptr;
+			QList<QAction*> ProjectActions;
+			QList<QDockWidget*> ProjectDocks;
+			FLocalization& Strings;
+			QList<FCaption> Captions;
+			std::optional<bool> PendingLanguage;
+			bool bComposing = false;
+			bool bOriginal = false;
+			std::uint32_t OriginalCount = 0;
+			QString StatusKey;
+			QLabel* Metadata = new QLabel;
+			QLineEdit* Search = new QLineEdit;
+			QList<QPushButton*> PresetButtons;
+			QPushButton* Compare = new QPushButton;
+			const std::array<FEffectLayer, 3> Presets = BuiltInPresets();
 			std::unique_ptr<FEditSession> Session;
-			bool bSample = true;
+			bool bNeedsPath = true;
 			std::string Request;
 			QMenu* View = nullptr;
 			QAction* Play = nullptr;
 			FComposition* Canvas = new FComposition;
+			QRadioButton* Perspective = new QRadioButton;
 			QLabel* Title = new QLabel;
 			QLabel* Info = new QLabel;
 			QLineEdit* Name = new QLineEdit;
-			QCheckBox* Visible = new QCheckBox("表示");
-			QCheckBox* Locked = new QCheckBox("ロック");
+			QCheckBox* Visible = new QCheckBox;
+			QCheckBox* Locked = new QCheckBox;
 			QDoubleSpinBox* Count = new QDoubleSpinBox;
 			QDoubleSpinBox* Intensity = new QDoubleSpinBox;
 			QDoubleSpinBox* Red = new QDoubleSpinBox;
 			QDoubleSpinBox* Green = new QDoubleSpinBox;
 			QDoubleSpinBox* Blue = new QDoubleSpinBox;
 			QLabel* Proposal = new QLabel;
-			QPushButton* Halve = new QPushButton("発生数を半分にする");
-			QPushButton* Accept = new QPushButton("提案を適用");
-			QPushButton* Discard = new QPushButton("破棄");
+			QPushButton* Halve = new QPushButton;
+			QPushButton* Accept = new QPushButton;
+			QPushButton* Discard = new QPushButton;
 			QTableWidget* Rows = new QTableWidget;
 			FBar* Bars = nullptr;
-			QSlider* Cursor = new QSlider(Qt::Horizontal);
+			FTimeRuler* Cursor = new FTimeRuler;
 			QLabel* Stamp = new QLabel;
 			QTimer Timer;
 			QElapsedTimer Clock;
@@ -580,19 +1179,8 @@ namespace GEE::Editor
 	}
 	int Run()
 	{
-		const QString File = QCoreApplication::applicationDirPath() + "/SolarBurst.gee.json";
-		std::expected<FLoadedDocument, FDocumentError> Loaded = LoadDocument(std::filesystem::path(File.toStdWString()));
-		if (!Loaded)
-		{
-			qCritical("%s", Loaded.error().Reason.c_str());
-			if (QCoreApplication::arguments().contains("--smoke-test"))
-			{
-				return 2;
-			}
-			QMessageBox::critical(nullptr, "GameEffectEngine", QString::fromStdString(Loaded.error().Reason));
-			return 2;
-		}
-		FEditor Window(std::move(*Loaded));
+		FLocalization Strings;
+		FEditor Window(Strings);
 		Window.show();
 #ifdef GEE_SMOKE
 		if (QCoreApplication::arguments().contains("--smoke-test"))
@@ -608,6 +1196,22 @@ int main(int Count, char** Arguments)
 {
 	QApplication App(Count, Arguments);
 	App.setStyle("Fusion");
+	QPalette Palette = App.palette();
+	Palette.setColor(QPalette::ButtonText, QColor("#d4d7de"));
+	Palette.setColor(QPalette::Text, QColor("#d4d7de"));
+	Palette.setColor(QPalette::WindowText, QColor("#d4d7de"));
+	Palette.setColor(QPalette::Button, QColor("#353741"));
+	App.setPalette(Palette);
+	App.setOrganizationName("GameEffectEngine");
+	App.setApplicationName("GameEffectEngine");
+#ifdef GEE_SMOKE
+	if (App.arguments().contains("--smoke-test"))
+	{
+		App.setApplicationName("GameEffectEngineSmoke");
+		QSettings().remove("RecentProjects");
+		QSettings().setValue("DisplayLanguage", "ja-JP");
+	}
+#endif
 	// Windows に日本語の追加フォントがない場合も、同梱書体で表示する。
 	const QString FontPath = QApplication::applicationDirPath() + "/BIZUDPGothic-Regular.ttf";
 	if (QFileInfo::exists(FontPath))
@@ -615,21 +1219,45 @@ int main(int Count, char** Arguments)
 		QFontDatabase::addApplicationFont(FontPath);
 	}
 	App.setStyleSheet(R"(
-		QWidget { font-family: "Yu Gothic UI", "BIZ UDPGothic", "Segoe UI"; font-size: 13px; color: #d7d9df; background: #25262a; }
-		QMainWindow, QMainWindow::separator { background: #141519; }
+		QWidget { font-family: "Yu Gothic UI", "BIZ UDPGothic", "Segoe UI"; font-size: 13px; color: #d4d7de; background: #24262b; }
+		QWidget#StartPage, QWidget#StartPage QWidget { background: #191b20; }
+		QWidget#StartPage QLabel#Wordmark { font-size: 32px; font-weight: 600; color: #e6edf7; padding: 0 0 14px 0; }
+		QWidget#StartPage QPushButton { background: #30343d; padding: 13px 6px; border: 1px solid #424854; border-radius: 4px; }
+		QWidget#StartPage QPushButton#StartNew { background: #185798; border-color: #3982c7; color: white; }
+		QWidget#StartPage QPushButton#RecentEntry { text-align: left; padding: 9px 14px; background: #23262d; border: none; }
+		QWidget#StartPage QPushButton:hover, QWidget#StartPage QPushButton#StartNew:hover, QWidget#StartPage QPushButton#RecentEntry:hover { background: #315e88; }
+		QWidget#StartPage QLabel#RecentHeading { font-size: 15px; padding: 5px 0 10px; border-bottom: 1px solid #393d46; color: #b8d9ff; }
+		QWidget#StartPage QLabel#NoRecent { color: #959fae; }
+		QMainWindow, QMainWindow::separator { background: #121318; }
 		QMainWindow::separator { width: 4px; height: 4px; }
-		QDockWidget::title { background: #2c2d32; padding: 8px; border-bottom: 1px solid #494b53; }
-		QToolBar, QMenuBar { background: #202125; spacing: 5px; padding: 4px; border: none; }
-		QToolButton, QPushButton { background: #34363d; padding: 6px 10px; border-radius: 3px; }
-		QToolButton:hover, QPushButton:hover, QMenu::item:selected { background: #375675; }
-		QPushButton:disabled, QDoubleSpinBox:disabled { color: #83858d; background: #2b2c31; }
-		QLabel { padding: 4px; }
-		QLineEdit, QDoubleSpinBox { background: #191a1e; color: #70c4ff; padding: 4px; border: 1px solid #393b42; }
-		QTableWidget { border: 0; background: #202125; selection-background-color: #324961; selection-color: #f4f9ff; }
-		QTableWidget::item:selected { color: #f4f9ff; background: #324961; }
-		QSlider::groove:horizontal { height: 4px; background: #42454c; }
-		QSlider::sub-page:horizontal { background: #367db3; }
-		QSlider::handle:horizontal { width: 10px; margin: -6px 0; background: #66bcff; border-radius: 2px; }
+		QMainWindow::separator:hover { background: #529fda; }
+		QDockWidget::title, QLabel#CompositionTitle { background: #2e3036; padding: 7px; border-bottom: 1px solid #17181c; color: #e1e4eb; }
+		QLabel#CompositionTitle { border-bottom: 2px solid #65b4fa; }
+		QMenuBar, QToolBar { background: #202127; spacing: 4px; padding: 3px; border: none; }
+		QMenuBar::item, QToolButton, QLabel { background: transparent; padding: 4px; }
+		QMenu::item { padding: 6px 25px; }
+		QToolBar::separator { width: 1px; background: #444751; margin: 4px; }
+		QLabel#Brand, QLabel#ProjectName { color: #92caff; font-size: 16px; }
+		QLabel#Workspace { color: #8fc6ff; border-bottom: 2px solid #8fc6ff; padding: 5px 20px; }
+		QToolButton#Section { color: #e4e6ec; background: #32353d; padding: 1px 4px; border: none; }
+		QLabel#Time { font-family: Consolas; color: #70bcff; font-size: 15px; }
+		QLabel#Proposal { color: #93cfff; }
+		QPushButton { background: #383b44; padding: 5px 9px; border-radius: 3px; }
+		QPushButton#Preset { text-align: left; background: #2c2f36; padding: 3px 7px; }
+		QPushButton#Accept:enabled { background: #216db3; color: white; }
+		QToolButton:hover, QPushButton:hover, QPushButton#Preset:hover, QMenu::item:selected, QMenuBar::item:selected { background: #375675; }
+		QPushButton:disabled, QDoubleSpinBox:disabled { color: #818690; background: #2b2c32; }
+		QComboBox, QLineEdit, QDoubleSpinBox { background: #191b20; color: #80c6ff; padding: 3px; border: 1px solid #393c44; }
+		QLineEdit:focus, QDoubleSpinBox:focus { border-color: #67baff; }
+		QTableWidget { border: 0; background: #202126; alternate-background-color: #272930; selection-background-color: #354c63; selection-color: #fff; }
+		QTableWidget::item:selected { color: white; background: #354c63; }
+		QScrollBar:vertical { background: #202126; width: 12px; }
+		QScrollBar::handle:vertical { background: #51545c; min-height: 14px; border-radius: 4px; }
+		QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical { height: 0; }
+		QRadioButton { spacing: 5px; }
+		QRadioButton:checked { color: #80c6ff; }
+		QRadioButton::indicator { width: 9px; height: 9px; border-radius: 5px; border: 1px solid #737884; background: #181a20; }
+		QRadioButton::indicator:checked { background: #63b6ff; border-color: #b1ddff; }
 		QCheckBox::indicator:checked { background: #4598e5; border: 2px solid #aad9ff; }
 		QCheckBox::indicator:unchecked { background: #191a1e; border: 1px solid #61646c; }
 	)");

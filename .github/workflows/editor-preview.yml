@@ -17,6 +17,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
+      - name: Verify editor translations
+        run: python Tests/Editor/CheckLocalization.py
       - name: Install Qt Base 6.12.1
         shell: pwsh
         run: |
@@ -56,9 +58,19 @@ jobs:
         shell: pwsh
         run: |
           $env:QT_QPA_PLATFORM = 'windows'
+          $out = 'build/bin/x64/Release/gee_editor'
+          Move-Item "$out/SolarBurst.gee.json" build/SolarBurst.gee.json
+          $empty = Start-Process "$out/GameEffectEngine.exe" -ArgumentList '--smoke-test','--no-sample' -PassThru
+          if (!$empty.WaitForExit(45000)) { $empty.Kill(); throw 'Empty startup timeout' }
+          if ($empty.ExitCode -ne 0) { throw "Empty startup failed ($($empty.ExitCode))" }
+          Move-Item build/SolarBurst.gee.json "$out/SolarBurst.gee.json"
           $p = Start-Process 'build/bin/x64/Release/gee_editor/GameEffectEngine.exe' -ArgumentList '--smoke-test' -PassThru
           if (!$p.WaitForExit(45000)) { $p.Kill(); throw 'Launch timeout' }
           if ($p.ExitCode -ne 0) { throw "Editor smoke test failed ($($p.ExitCode))" }
+          Move-Item "$out/NewProject.png" build/NewProject.png
+          Move-Item "$out/Start.png" build/Start.png
+          Move-Item "$out/Empty.png" build/Empty.png
+          Move-Item build/bin/x64/Release/gee_editor/English.png build/English.png
           Move-Item build/bin/x64/Release/gee_editor/Preview.png build/Preview.png
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
@@ -71,5 +83,10 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: Editor-Screenshot
-          path: build/Preview.png
+          path: |
+            build/Preview.png
+            build/English.png
+            build/NewProject.png
+            build/Start.png
+            build/Empty.png
           if-no-files-found: error

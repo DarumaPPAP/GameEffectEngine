@@ -1,4 +1,22 @@
 #include <QAction>
+#include <QImage>
+#include <QMouseEvent>
+#include <QRadioButton>
+#include <QDialog>
+#include <QDialogButtonBox>
+#include <QTableWidget>
+#include <QTimer>
+#include <QFileDialog>
+#include <QFileInfo>
+#include <QTemporaryDir>
+#include <QFile>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QJsonArray>
+#include <QMenu>
+#include <QSettings>
+#include <QLineEdit>
+#include <QInputMethodEvent>
 #include <QApplication>
 #include <QCheckBox>
 #include <QDoubleSpinBox>
@@ -13,6 +31,7 @@ namespace GEE::Editor
 	// CIで実際の入力部品を操作し、単体テストでは見えない接続ミスを検出する。
 	int RunSmokeTest(QMainWindow& Window)
 	{
+		Window.resize(1440, 900);
 		QApplication::processEvents();
 		QDoubleSpinBox* Count = Window.findChild<QDoubleSpinBox*>("BurstCount");
 		QSlider* Seek = Window.findChild<QSlider*>("Seek");
@@ -21,7 +40,13 @@ namespace GEE::Editor
 		QCheckBox* Lock = Window.findChild<QCheckBox*>("Lock");
 		QPushButton* Halve = Window.findChild<QPushButton*>("Halve");
 		QPushButton* Accept = Window.findChild<QPushButton*>("Accept");
-		if (!Count || !Seek || !Undo || !Redo || !Lock || !Halve || !Accept || !Count->isEnabled())
+		QAction* New = Window.findChild<QAction*>("NewProject");
+		QAction* Sample = Window.findChild<QAction*>("SampleProject");
+		QAction* Save = Window.findChild<QAction*>("SaveProject");
+		QWidget* Home = Window.findChild<QWidget*>("StartPage");
+		QTableWidget* Rows = Window.findChild<QTableWidget*>();
+		if (!Count || !Seek || !Undo || !Redo || !Lock || !Halve || !Accept || !New || !Sample || !Save ||
+		    !Home || !Home->isVisible() || !Rows || Rows->rowCount() || Seek->value() || Save->isEnabled())
 		{
 			return 3;
 		}
@@ -30,12 +55,212 @@ namespace GEE::Editor
 		{
 			return 10;
 		}
+		QAction* English = Window.findChild<QAction*>("en-US");
+		QAction* Japanese = Window.findChild<QAction*>("ja-JP");
+		if (!English || !Japanese || !Japanese->isChecked() || Lock->text() != "ロック")
+		{
+			return 11;
+		}
+		const QString Directory = QApplication::applicationDirPath();
+		if (!Window.grab().save(Directory + "/Start.png"))
+		{
+			return 17;
+		}
+		English->trigger();
+		if (New->text() != "New Project" || !Home->isVisible())
+		{
+			return 18;
+		}
+		Japanese->trigger();
+		QTimer::singleShot(0, &Window, []()
+		{
+			QDialog* Dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+			if (Dialog)
+			{
+				Dialog->grab().save(QApplication::applicationDirPath() + "/NewProject.png");
+				Dialog->reject();
+			}
+		});
+		New->trigger();
+		if (!Home->isVisible() || Save->isEnabled())
+		{
+			return 19;
+		}
+		bool bRejectedZero = false;
+		QTimer::singleShot(0, &Window, [&bRejectedZero]()
+		{
+			QDialog* Dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+			if (!Dialog)
+			{
+				return;
+			}
+			QLineEdit* Width = Dialog->findChild<QLineEdit*>("width");
+			QLineEdit* Height = Dialog->findChild<QLineEdit*>("height");
+			QLineEdit* Title = Dialog->findChild<QLineEdit*>("name");
+			QDialogButtonBox* Buttons = Dialog->findChild<QDialogButtonBox*>();
+			if (!Width || !Height || !Title || !Buttons)
+			{
+				Dialog->reject();
+				return;
+			}
+			Width->setText("0");
+			Buttons->button(QDialogButtonBox::Ok)->click();
+			bRejectedZero = Dialog->isVisible();
+			Width->setText("1280");
+			Height->setText("720");
+			Title->setText("First Effect");
+			Buttons->button(QDialogButtonBox::Ok)->click();
+		});
+		New->trigger();
+		QApplication::processEvents();
+		QRadioButton* Perspective = Window.findChild<QRadioButton*>("Perspective");
+		QRadioButton* Front = Window.findChild<QRadioButton*>("Front");
+		QWidget* Canvas = Window.findChild<QWidget*>("Viewport");
+		QCheckBox* Grid = Window.findChild<QCheckBox*>("Grid");
+		if (!Perspective || !Perspective->isChecked() || !Front || !Canvas || !Grid)
+		{
+			return 31;
+		}
+		if (!bRejectedZero || Home->isVisible() || Rows->rowCount() || Seek->value() ||
+		    Count->isEnabled() || Halve->isEnabled() || !Save->isEnabled() ||
+		    !Window.grab().save(Directory + "/Empty.png"))
+		{
+			return 20;
+		}
+		QTemporaryDir Temp;
+		if (!Temp.isValid())
+		{
+			return 21;
+		}
+		const QString Path = Temp.filePath("Empty.gee.json");
+		QApplication::setAttribute(Qt::AA_DontUseNativeDialogs);
+		QTimer::singleShot(0, &Window, [Path]()
+		{
+			QFileDialog* Dialog = qobject_cast<QFileDialog*>(QApplication::activeModalWidget());
+			if (Dialog)
+			{
+				Dialog->selectFile(Path);
+				static_cast<QDialog*>(Dialog)->accept();
+			}
+		});
+		Save->trigger();
+		QFile Saved(Path);
+		if (!Saved.open(QIODevice::ReadOnly))
+		{
+			return 22;
+		}
+		const QJsonObject Document = QJsonDocument::fromJson(Saved.readAll()).object();
+		Saved.close();
+		if (Document.value("name").toString() != "First Effect" || !Document.value("layers").isArray() ||
+		    !Document.value("layers").toArray().isEmpty() || Document.value("resolution").toArray().at(0).toInt() != 1280 ||
+		    QSettings().value("RecentProjects").toStringList().size() != 1)
+		{
+			return 23;
+		}
+		const QList<QPushButton*> Presets = Window.findChildren<QPushButton*>("Preset");
+		if (Presets.size() != 3)
+		{
+			return 24;
+		}
+		for (QPushButton* Preset : Presets)
+		{
+			Preset->click();
+			if (Rows->rowCount() != 1)
+			{
+				return 25;
+			}
+			Undo->trigger();
+			if (Rows->rowCount() != 0)
+			{
+				return 26;
+			}
+		}
+		QApplication::processEvents();
+		QMenu* Recent = Window.findChild<QMenu*>("RecentMenu");
+		if (!Recent || Recent->actions().size() != 1)
+		{
+			return 27;
+		}
+		Front->click();
+		Recent->actions().first()->trigger();
+		if (!Perspective->isChecked() || Rows->rowCount() || !Window.windowTitle().contains("First Effect"))
+		{
+			return 28;
+		}
+		if (QApplication::arguments().contains("--no-sample"))
+		{
+			return QFileInfo::exists(Directory + "/SolarBurst.gee.json") ? 29 : 0;
+		}
+		Front->click();
+		Sample->trigger();
+		if (!Perspective->isChecked() || Rows->rowCount() != 3 || !Count->isEnabled() || QSettings().value("RecentProjects").toStringList().size() != 1)
+		{
+			return 30;
+		}
+		Seek->setValue(4700);
+		QApplication::processEvents();
 		const double Before = Count->value();
 		if (Before <= 0 || !Window.grab().save(QApplication::applicationDirPath() + "/Preview.png"))
 		{
 			return 4;
 		}
+		// グリッドを消して、視点操作で作品自体の投影が変わることを確認する。
+		Grid->click();
+		const QImage DefaultView = Canvas->grab().toImage();
+		const auto Mouse = [Canvas](QEvent::Type Type, QPointF Point, Qt::MouseButton Button, Qt::MouseButtons Buttons)
+		{
+			QMouseEvent Event(Type, Point, Canvas->mapToGlobal(Point), Button, Buttons, Qt::NoModifier);
+			QApplication::sendEvent(Canvas, &Event);
+		};
+		Mouse(QEvent::MouseButtonPress, {80, 90}, Qt::LeftButton, Qt::LeftButton);
+		Mouse(QEvent::MouseMove, {170, 125}, Qt::NoButton, Qt::LeftButton);
+		Mouse(QEvent::MouseButtonRelease, {170, 125}, Qt::LeftButton, Qt::NoButton);
+		const QImage Rotated = Canvas->grab().toImage();
+		const QString Unchanged = Window.windowTitle();
+		if (Rotated == DefaultView)
+		{
+			return 32;
+		}
+		Front->click();
+		if (!Front->isChecked() || Canvas->grab().toImage() == Rotated)
+		{
+			return 33;
+		}
+		Perspective->click();
+		if (Canvas->grab().toImage() != Rotated)
+		{
+			return 34;
+		}
+		Mouse(QEvent::MouseButtonDblClick, {80, 90}, Qt::LeftButton, Qt::LeftButton);
+		if (Canvas->grab().toImage() != DefaultView || Seek->value() != 4700 || Window.windowTitle() != Unchanged)
+		{
+			return 35;
+		}
+		Grid->click();
+		QLineEdit* Name = Window.findChild<QLineEdit*>("LayerName");
+		QLineEdit* Search = Window.findChild<QLineEdit*>("PresetSearch");
+		QPushButton* Compare = Window.findChild<QPushButton*>("Compare");
+		if (!Name || !Search || !Compare)
+		{
+			return 14;
+		}
+		const QString LayerName = Name->text();
 		Lock->click();
+		QInputMethodEvent Preedit("ひ", {});
+		QApplication::sendEvent(Search, &Preedit);
+		English->trigger();
+		if (Lock->text() != "ロック")
+		{
+			return 15;
+		}
+		QInputMethodEvent Done;
+		QApplication::sendEvent(Search, &Done);
+		QApplication::processEvents();
+		if (!Lock->isChecked() || Lock->text() != "Lock" || QSettings().value("DisplayLanguage").toString() != "en-US")
+		{
+			return 12;
+		}
+		Japanese->trigger();
 		if (Count->isEnabled() || Halve->isEnabled())
 		{
 			return 5;
@@ -48,7 +273,23 @@ namespace GEE::Editor
 		{
 			return 6;
 		}
+		const QString Title = Window.windowTitle();
+		English->trigger();
+		QApplication::processEvents();
+		if (!Perspective->isChecked() || !Accept->isEnabled() || Accept->text() != "Apply" || Seek->value() != 5000 ||
+		    Count->value() != 24 || Name->text() != LayerName || Window.windowTitle() != Title ||
+		    !Window.grab().save(QApplication::applicationDirPath() + "/English.png"))
+		{
+			return 13;
+		}
+		Compare->click();
+		if (Compare->text() != "Show proposal" || !Accept->isEnabled())
+		{
+			return 16;
+		}
+		Compare->click();
 		Accept->click();
+		Japanese->trigger();
 		if (Count->value() != 12)
 		{
 			return 7;

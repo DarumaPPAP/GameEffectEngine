@@ -41,6 +41,11 @@
   </ItemDefinitionGroup>
   <ItemGroup>
     <ClCompile Include="Private\Editor.cpp" />
+    <ClCompile Include="Private\ProjectSetup.cpp" />
+    <ClInclude Include="Private\ProjectSetup.h" />
+    <ClCompile Include="Private\Localization.cpp" />
+    <ClInclude Include="Private\Localization.h" />
+    <ClInclude Include="Private\TimeRuler.h" />
     <ClCompile Include="Private\Composition.cpp" />
     <ClInclude Include="Private\Composition.h" />
     <ClCompile Include="..\..\Tests\Editor\Smoke.cpp" Condition="'$(GeeSmoke)'=='true'" />
@@ -73,5 +78,6 @@
     </ItemGroup>
     <Copy SourceFiles="@(QtLibrary);SolarBurst.gee.json" DestinationFolder="$(OutDir)" SkipUnchangedFiles="true" />
     <Copy SourceFiles="@(QtPlatform)" DestinationFolder="$(OutDir)platforms\" SkipUnchangedFiles="true" />
+    <Copy SourceFiles="Localization\ja-JP.json;Localization\en-US.json" DestinationFolder="$(OutDir)Localization\" SkipUnchangedFiles="true" />
   </Target>
 </Project>
