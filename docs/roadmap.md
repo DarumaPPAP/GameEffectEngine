@@ -34,7 +34,9 @@ M1a の作品入出力に、[M1b の共通編集](design/architecture/editor-app
 
 ### M2 の実装状況
 
-[描画単体試験](../validation/rendering/README.md)で3 APIの固定入力、Compute と間接描画、提示前の色、リサイズを確認する。ソフトウェア描画の CI と実機記録を分ける。実機判定と M3 の Editor 接続は未完了。
+[描画単体試験](../validation/rendering/README.md)で3 APIの固定入力、Compute と間接描画、提示前の色、リサイズを確認する。ソフトウェア描画の CI と実機記録を分ける。実機は同梱の RunHardware.cmd でキャプチャと CPU 転送・Compute の比較を行い、API ごとに判定する。実機判定は未完了。
+
+[Editor 接続の検証版](../Source/Editor/README.md#gpu-描画の検証版)は既定の CPU 表示を残し、実作品の CPU 評価結果を選択した API で描画する。描画ライブラリの正式採用、一般作品の Compute 化、M3 完了の判定は含まない。
 
 ## 判定と見直し
 

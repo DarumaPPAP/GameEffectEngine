@@ -67,6 +67,14 @@ namespace GEE::Editor
 			{
 				return 40;
 			}
+			if (QApplication::arguments().contains("--missing-shader"))
+			{
+				View->repaint();
+				QApplication::processEvents();
+				Cpu->trigger();
+				return View->property("RenderStatus").toInt() == 3 &&
+				    QSettings().value("PreviewApi").toString() == "CPU" && Count->isEnabled() ? 0 : 52;
+			}
 			Grid->setChecked(false);
 			const auto Read = [View]()
 			{
@@ -86,6 +94,18 @@ namespace GEE::Editor
 			if (!Before.save(QApplication::applicationDirPath() + "/" + Api + ".png"))
 			{
 				return 46;
+			}
+			if (View->property("GpuAdapter").toString().isEmpty())
+			{
+				return 53;
+			}
+			Window.showMinimized();
+			QApplication::processEvents();
+			Window.showNormal();
+			QApplication::processEvents();
+			if (Read() != Before)
+			{
+				return 54;
 			}
 			const double Original = Count->value();
 			Count->setValue(4);

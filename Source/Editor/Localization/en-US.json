@@ -20,6 +20,8 @@
   "Standard": "Standard",
   "Front": "2D Front",
   "GraphicsApi": "Preview API (next launch)",
+  "ApiSelected": "The new preview API will be used after restarting the editor.",
+  "ApiError": "%1 / %2",
   "ApiRestart": "Select a preview API in Preferences and restart the editor.",
   "ApiDevice": "Device unavailable",
   "ApiSurface": "Surface unavailable",

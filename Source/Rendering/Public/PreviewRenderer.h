@@ -1,6 +1,7 @@
 #pragma once
 #include <array>
 #include <cstdint>
+#include <cstddef>
 #include <memory>
 #include <span>
 #include <string_view>
@@ -24,6 +25,7 @@ namespace GEE::Rendering
 		bool bAdditive;
 	};
 
+	/** 表示先の初期化・更新で失敗した段階。 */
 	enum class EPreviewResult
 	{
 		Ready,
@@ -42,6 +44,8 @@ namespace GEE::Rendering
 		/** デバイスと表示先を選択し、共通シェーダーをコンパイルする。 */
 		EPreviewResult Open(void* Window, std::string_view Api, const char* ShaderSource,
 		                    std::uint32_t Width, std::uint32_t Height);
+		/** 初期化後に選択されたアダプター名。参照は描画資源と同じ寿命。 */
+		std::string_view AdapterName() const;
 		/** 背景は変更時のみ渡す。寸法は物理ピクセル、表示範囲は左上と右下。 */
 		EPreviewResult Present(std::uint32_t Width, std::uint32_t Height, const void* Background,
 		                       std::uint32_t RowBytes, const std::array<int, 4>& Clip,

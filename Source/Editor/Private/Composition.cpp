@@ -297,8 +297,9 @@ namespace GEE::Editor
 
 	bool FComposition::event(QEvent* Event)
 	{
-		if (Event->type() == QEvent::PlatformSurface &&
-		    static_cast<QPlatformSurfaceEvent*>(Event)->surfaceEventType() == QPlatformSurfaceEvent::SurfaceAboutToBeDestroyed)
+		if (Renderer && (Event->type() == QEvent::WinIdChange ||
+		    (Event->type() == QEvent::PlatformSurface &&
+		     static_cast<QPlatformSurfaceEvent*>(Event)->surfaceEventType() == QPlatformSurfaceEvent::SurfaceAboutToBeDestroyed)))
 		{
 			Renderer.reset();
 			Guides = {};
@@ -326,6 +327,7 @@ namespace GEE::Editor
 		};
 		if (!Renderer)
 		{
+			void* Handle = reinterpret_cast<void*>(winId());
 			Renderer = std::make_unique<FPreviewRenderer>();
 			QFile File(QCoreApplication::applicationDirPath() + "/Preview.hlsl");
 			if (!File.open(QIODevice::ReadOnly))
@@ -334,13 +336,14 @@ namespace GEE::Editor
 				return;
 			}
 			const QByteArray Source = File.readAll();
-			const EPreviewResult Result = Renderer->Open(reinterpret_cast<void*>(winId()),
-			    Backend.toStdString(), Source.constData(), Pixels.width(), Pixels.height());
+			const EPreviewResult Result = Renderer->Open(Handle, Backend.toStdString(),
+			    Source.constData(), Pixels.width(), Pixels.height());
 			if (Result != EPreviewResult::Ready)
 			{
 				Report(Result);
 				return;
 			}
+			setProperty("GpuAdapter", QString::fromUtf8(Renderer->AdapterName().data()));
 		}
 		const double Height = Zoom * std::min(height() - 24., (width() - 24.) / Aspect);
 		const double Unit = Height * .36;
@@ -419,7 +422,8 @@ namespace GEE::Editor
 				}
 				const double Scale = bPerspective ? Unit * FCamera::Distance / Depth : Unit;
 				QPointF Center(Position[0] * Scale, -Position[1] * Scale);
-				QPointF X, Y;
+				QPointF X;
+				QPointF Y;
 				double Wx = 0;
 				double Wy = 0;
 				float Kind = 0;
@@ -434,7 +438,7 @@ namespace GEE::Editor
 				};
 				const double Size = Scale * E.Scale[0] * std::hypot(E.Basis[0][0], E.Basis[0][1],
 				                                                       bPerspective ? E.Basis[0][2] : 0.);
-				if (const auto* Arc = std::get_if<Core::FArcShape>(&Layer.Shape))
+				if (const Core::FArcShape* Arc = std::get_if<Core::FArcShape>(&Layer.Shape))
 				{
 					const bool bRing = Arc->Kind == Core::EArcKind::Ring;
 					const double Half = bRing ? E.WidthMeters * .5 : 0;
@@ -455,7 +459,7 @@ namespace GEE::Editor
 						Y.setY(Size * Radius);
 					}
 				}
-				else if (const auto* Plane = std::get_if<Core::FPlaneShape>(&Layer.Shape))
+				else if (const Core::FPlaneShape* Plane = std::get_if<Core::FPlaneShape>(&Layer.Shape))
 				{
 					if (bPerspective && Plane->Facing == Core::EFacing::Fixed)
 					{

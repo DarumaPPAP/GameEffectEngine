@@ -7,6 +7,7 @@
 #include "PreviewRenderer.h"
 #include <QImage>
 #include <vector>
+#include <memory>
 #endif
 
 namespace GEE::Editor

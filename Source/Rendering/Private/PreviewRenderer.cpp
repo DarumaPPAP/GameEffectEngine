@@ -19,8 +19,8 @@ namespace GEE::Rendering
 	using namespace Diligent;
 	namespace
 	{
-		constexpr auto Transition = RESOURCE_STATE_TRANSITION_MODE_TRANSITION;
-		constexpr auto LinearFormat = TEX_FORMAT_RGBA16_FLOAT;
+		constexpr RESOURCE_STATE_TRANSITION_MODE Transition = RESOURCE_STATE_TRANSITION_MODE_TRANSITION;
+		constexpr TEXTURE_FORMAT LinearFormat = TEX_FORMAT_RGBA16_FLOAT;
 		static_assert(sizeof(FPreviewInstance) == 64);
 
 		RefCntAutoPtr<IShader> Compile(IRenderDevice* Device, const char* Source, const char* Entry, SHADER_TYPE Stage)
@@ -184,10 +184,10 @@ namespace GEE::Rendering
 		{
 			return EPreviewResult::Surface;
 		}
-		const auto Screen = Compile(R.Device, ShaderSource, "ScreenVS", SHADER_TYPE_VERTEX);
-		const auto Image = Compile(R.Device, ShaderSource, "ScreenPS", SHADER_TYPE_PIXEL);
-		const auto Plane = Compile(R.Device, ShaderSource, "PlaneVS", SHADER_TYPE_VERTEX);
-		const auto Color = Compile(R.Device, ShaderSource, "PlanePS", SHADER_TYPE_PIXEL);
+		const RefCntAutoPtr<IShader> Screen = Compile(R.Device, ShaderSource, "ScreenVS", SHADER_TYPE_VERTEX);
+		const RefCntAutoPtr<IShader> Image = Compile(R.Device, ShaderSource, "ScreenPS", SHADER_TYPE_PIXEL);
+		const RefCntAutoPtr<IShader> Plane = Compile(R.Device, ShaderSource, "PlaneVS", SHADER_TYPE_VERTEX);
+		const RefCntAutoPtr<IShader> Color = Compile(R.Device, ShaderSource, "PlanePS", SHADER_TYPE_PIXEL);
 		if (!Screen || !Image || !Plane || !Color)
 		{
 			return EPreviewResult::Shader;
@@ -235,6 +235,11 @@ namespace GEE::Rendering
 			return EPreviewResult::Shader;
 		}
 		return R.Resize(Width, Height) ? EPreviewResult::Ready : EPreviewResult::Resource;
+	}
+
+	std::string_view FPreviewRenderer::AdapterName() const
+	{
+		return Resources->Device->GetAdapterInfo().Description;
 	}
 
 	EPreviewResult FPreviewRenderer::Present(Uint32 Width, Uint32 Height, const void* Background,

@@ -42,7 +42,7 @@ for line in source.replace(",\n", ",").splitlines():
     if any(call in line for call in ("BindText(", "Strings.Text(", "Panel(", "Status(")):
         keys.update(re.findall(r'"([A-Z][A-Za-z]+)"', line))
 expected = {key: "" for key in keys}
-expected.update(Metadata="%1 %2 %3 %4 %5", Difference="%1 %2")
+expected.update(Metadata="%1 %2 %3 %4 %5", Difference="%1 %2", ApiError="%1 %2")
 for path in ("ja-JP.json", "en-US.json"):
     try:
         data = (editor / "Localization" / path).read_text(encoding="utf-8")

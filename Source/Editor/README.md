@@ -12,6 +12,15 @@ Windows x64。ZIP を空のフォルダへ全展開し、GameEffectEngine.exe �
 - 最初の保存は新規ファイルに行う。既存作品は「開く」から読み込む。別名保存は新しいパス専用。外部素材の複製は行わない。
 - これは UI 操作確認用。CPU 評価の3D透視表示と2D正面表示を QPainter で近似し、円・リングと速度方向の平面を中心に表示する。画像・マスク、メッシュ、深度テスト、正確な合成や GPU 描画の評価には使わない。10万候補を超えるフレームは表示を中止する。AI 接続・カーブ編集・ノード画面は未実装。
 
+## GPU 描画の検証版
+
+[描画 CI](../../.github/workflows/rendering.yml) の GameEffectEngine-GPU-Windows-x64 を全展開し、GameEffectEngine.exe を起動する。通常の先行版は CPU のまま。検証版は「環境設定 → プレビューAPI（次回起動時）」で CPU、D3D11、D3D12、Vulkan から選ぶ。既定は CPU。保存して再起動し、作品を開くとプレビュー下部に使用中の API が表示される。カーソルを合わせるとアダプター名を確認できる。作成失敗時は同じ場所に理由を表示する。作品を閉じずに別の API を設定できる。設定は端末に保存し、作品・履歴には追加しない。
+
+- M1 の時刻評価から平面、火花、円とリングを描く。投影と層内の並べ替えは CPU、インスタンス描画と線形合成・提示は選択 API。グリッドと軸は背景の変更時に Qt で描き直す。作例の外観を近似するため、CPU 先行版と輪郭・発光は異なる。10万候補の制限は維持する。
+- [一括発生の Compute・間接描画](../../validation/rendering/README.md) は固定入力用の単体試験。Editor の一般作品をこの入力へ変換しない。物理 GPU の採用判定、メッシュ、画像、マスクは対象外。
+- 実機の確認はサンプルを開き、0.47秒の発生数を変更し、Undo で元の表示になることを試す。2D/3D、グリッド、ウィンドウサイズ、最小化と復帰、異なる DPI のモニターへの移動、ドックの付け替え後に表示と時刻・選択・履歴を確認する。
+- 自前のビルドでは Release x64 で、下記の msbuild に `/p:GeeGpuPreview=true /p:DiligentRoot=外部のDiligentCoreの絶対パス` を追加する。DiligentRoot は [DiligentCore 1c36f1a](https://github.com/DiligentGraphics/DiligentCore/tree/1c36f1a32231c13ca4020b4caff2d7188c5813bc) のルート。対応する3つの Release DLL を build/engines に用意する。検証 ZIP の Notices に依存ライブラリの告知を含める。
+
 ## 開発環境
 
 Visual Studio 2026、MSVC v145、x64、C++23、Qt Base 6.12.1 MSVC 2022 x64 キット。QTDIR を bin、include、lib、plugins の親に設定する。VS 開発者コマンドプロンプトでリポジトリのルートから以下を実行する。

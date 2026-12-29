@@ -272,7 +272,7 @@ namespace GEE::Editor
 					connect(Choice, &QAction::triggered, this, [this, Api]()
 					{
 						QSettings().setValue("PreviewApi", Api);
-						Status("ApiRestart");
+						Status("ApiSelected");
 					});
 				}
 				if (CurrentApi != "CPU")
@@ -454,8 +454,9 @@ namespace GEE::Editor
 						case Rendering::EPreviewResult::Ready: break;
 					}
 				}
-				ApiLabel->setText(CurrentApi + (Reason.isEmpty() ? QString() : " / " + Reason));
-				ApiLabel->setToolTip(Reason.isEmpty() ? QString() : Strings.Text("ApiRestart"));
+				ApiLabel->setText(Reason.isEmpty() ? CurrentApi : Strings.Text("ApiError").arg(CurrentApi, Reason));
+				const QString Adapter = Canvas->property("GpuAdapter").toString();
+				ApiLabel->setToolTip(Reason.isEmpty() ? Adapter : Strings.Text("ApiRestart"));
 			}
 #endif
 

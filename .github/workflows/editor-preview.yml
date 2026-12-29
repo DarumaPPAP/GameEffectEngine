@@ -94,6 +94,10 @@ jobs:
             if ($p.ExitCode -ne 0) { throw "$api failed ($($p.ExitCode))" }
             Write-Host "$api verified"
           }
+          Remove-Item build/gpu/Preview.hlsl
+          $p = Start-Process 'build/gpu/GameEffectEngine.exe' -ArgumentList '--smoke-test','--gpu','--missing-shader','D3D11' -PassThru
+          if (!$p.WaitForExit(45000)) { $p.Kill(); throw 'Missing shader test timed out' }
+          if ($p.ExitCode -ne 0) { throw "API reselection failed ($($p.ExitCode))" }
       - name: Launch packaged editor and verify editing
         shell: pwsh
         run: |

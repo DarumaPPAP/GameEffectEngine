@@ -20,6 +20,8 @@
   "Standard": "標準",
   "Front": "2D 正面",
   "GraphicsApi": "プレビューAPI（次回起動時）",
+  "ApiSelected": "選択したプレビューAPIは次回起動時に反映されます。",
+  "ApiError": "%1 / %2",
   "ApiRestart": "環境設定でプレビューAPIを選び、Editorを再起動してください。",
   "ApiDevice": "デバイス作成失敗",
   "ApiSurface": "表示先の接続失敗",
