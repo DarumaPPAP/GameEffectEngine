@@ -29,6 +29,8 @@
 
 M1aではルートの `.slnx` と `Directory.Build.props` を起点に、Source/Core/ の `gee_core`、Source/Persistence/ の `gee_persistence`、Tests/ の画面なしテストをそれぞれ `.vcxproj` で管理する。製品間の参照はテストから必要なライブラリへ、gee_persistenceからgee_coreへ向ける。テスト専用の依存を製品にリンクしない。個人のビルド出力はbuild/またはout/に分離する。
 
+M1bで gee_editing（Coreのみ）と gee_application（Core、Editing、Persistence）を追加した。固定提案ファイルはテスト内で既存の yyjson を使って読み取る。製品での利用は引き続き Persistence 内に限定する。
+
 ### 境界を確認する具体例
 
 - **ファイルを開く**　persistenceが入力を一時的な作品に復元し、coreで参照や値の整合性を検査する。読込成功後に呼出側が作品を交換する。構文エラーの位置は入出力層、参照先のない親IDは作品の規則として扱う。

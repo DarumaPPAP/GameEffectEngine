@@ -4,7 +4,7 @@
 
 プロジェクトが変わっても、デザイナーは使い慣れた画面でエフェクトを作り、調整を続けられます。ゲームエンジンごとのデータ変換や描画設定はツールと連携機能が引き受ける設計です。
 
-**Windows向けEditorの作品読込・保存基盤（M1a）を実装しています。** Visual Studio 2026で [GameEffectEngine.slnx](GameEffectEngine.slnx) を開き、x64のDebugまたはReleaseでビルドできます。[画面なしのテスト手順](docs/development/verification.md)で動作を確認できます。Editorの画面と再生機能は後続段階の対象です。
+**Windows向けEditorの作品読込・保存（M1a）と[編集セッション（M1b）](docs/design/architecture/editor-application.md#m1b)を実装しています。** Visual Studio 2026で [GameEffectEngine.slnx](GameEffectEngine.slnx) を開き、x64のDebugまたはReleaseでビルドできます。[画面なしのテスト手順](docs/development/verification.md)で動作を確認できます。Editorの画面と再生機能は後続段階の対象です。
 
 [仕様書・設計書 Index](docs/README.md) · [Editorの初版仕様と完成条件](docs/editor.md) · [画面設計](docs/design/editor-ui/workspace.md) · [表現範囲と8つの作例](docs/spec/effects/scope.md)
 
@@ -29,7 +29,7 @@ Windows版のプレビューは[Direct3D 11・Direct3D 12・Vulkan](docs/design/
 
 ## 開発の順序
 
-[開発規約とM1aの開始手順](docs/development/README.md) · [AGENTS.md](AGENTS.md)
+[開発規約と試験手順](docs/development/README.md) · [AGENTS.md](AGENTS.md)
 
 | 段階 | 目標 |
 | --- | --- |

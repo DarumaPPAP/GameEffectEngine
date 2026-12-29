@@ -34,6 +34,9 @@ int main()
 			return 1;
 		}
 		GEE::Tests::TestDocumentIO(Root);
+#ifndef GEE_TEST_REPLACEMENT_BOUNDARY
+		GEE::Tests::TestEditing(Root);
+#endif
 		FS::remove_all(Root);
 	}
 	catch (const std::bad_expected_access<GEE::Persistence::FDocumentError>& Error)

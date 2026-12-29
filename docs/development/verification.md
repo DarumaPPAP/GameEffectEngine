@@ -6,7 +6,7 @@
 
 Windows x64、Visual Studio 2026、MSVC v145（Build Tools 14.52以降）、Windows SDKを使用する。製品本体はMSBuildで直接管理する。独立版CMakeは導入せず、製品用CMakeLists.txtを生成しない。外部ライブラリの構築にCMakeが必要な場合はVisual Studio同梱版を優先し、その手順を製品本体のビルド設定から分ける。
 
-### M1aの構成
+### 製品の構成
 
 | 管理対象 | 役割 |
 | --- | --- |
@@ -30,9 +30,9 @@ if (!$msbuild) { throw 'VS 2026のMSBuildが見つかりません' }
 & $msbuild -version
 New-Item -ItemType Directory -Force build | Out-Null
 foreach ($config in 'Debug','Release') {
-    & $msbuild GameEffectEngine.slnx /m /t:Rebuild /p:Platform=x64 /p:Configuration=$config /v:detailed *> "build/m1a-$config.log"
+    & $msbuild GameEffectEngine.slnx /m /t:Rebuild /p:Platform=x64 /p:Configuration=$config /v:detailed *> "build/product-$config.log"
     if ($LASTEXITCODE) { throw "ビルド失敗 $config" }
-    Select-String -Path "build/m1a-$config.log" -Pattern 'CL\.exe /c '
+    Select-String -Path "build/product-$config.log" -Pattern 'CL\.exe /c '
     & ".\build\bin\x64\$config\gee_tests\gee_tests.exe"
     if ($LASTEXITCODE) { throw "試験失敗 $config" }
 }
@@ -49,6 +49,8 @@ foreach ($config in 'Debug','Release') {
 | Save.LockedDestination、Save.SameSizeAndTimestampConflict、Save.ExternalDeletion | 置換失敗、同じサイズ・日時の外部変更、削除で上書きを止める |
 | Assets.RejectNewMissingPreservesBytes、Assets.AddWhileExistingMissing | 登録済みの欠損と新規素材の欠損を区別し、拒否時は原文を維持 |
 | Core.NegativeStart、Core.EqualTimes、Core.ZeroPeriod | 時刻のエラー位置と理由が違反項目に対応する |
+
+M1b は同じ実行ファイルで [hit.gee.json](../design/effect-data/hit.gee.json) と [halve.json](../design/ai-editing/halve.json) を使用する。Edit.* で手動と固定提案の一致、一括拒否、保存済み位置と分岐、100回の仮変更、複製・参照、キー・素材、失効を確認する。置換境界専用の実行ファイルでは従来の Core と Persistence の試験だけを行う。
 
 置換境界の追加試験は製品CIのDebugジョブ末尾の手順を使う。Debugのビルド後に、リポジトリ直下のx64開発者コマンドプロンプトで `mkdir build\boundary` 以降を実行する（作成済みならmkdirは省略）。試験用に `WindowsFileReplacement.cpp` だけに `/FIReplacementBoundary.h` を適用する。最終照合直後の外部書込みと、置換直後の退避版の読み取り専用化には実際の ReplaceFileW を使う。エラー1177は旧版の移動と戻り値だけを模擬する。
 

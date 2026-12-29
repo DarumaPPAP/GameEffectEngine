@@ -6,5 +6,7 @@
   </Configurations>
   <Project Path="Source/Core/gee_core.vcxproj" />
   <Project Path="Source/Persistence/gee_persistence.vcxproj" />
+  <Project Path="Source/Editing/gee_editing.vcxproj" />
+  <Project Path="Source/Application/gee_application.vcxproj" />
   <Project Path="Tests/gee_tests.vcxproj" />
 </Solution>

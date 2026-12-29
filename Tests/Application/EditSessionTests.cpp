@@ -1,0 +1,331 @@
+#include "../Tests.h"
+#include "EditSession.h"
+#include "yyjson.h"
+#include <algorithm>
+#include <array>
+#include <fstream>
+#include <memory>
+#include <stdexcept>
+#include <utility>
+
+namespace GEE::Tests
+{
+	using namespace Application;
+	using namespace Editing;
+	using namespace Core;
+	using namespace Persistence;
+	namespace
+	{
+		const FLayerId Sparks{"sparks"};
+		const FLayerId Ring{"ring"};
+		const FLayerId Flash{"flash"};
+
+		std::array<FCommand, 1> Count(std::uint32_t Value)
+		{
+			return {FSet{Sparks, "emit.count", "count", Value}};
+		}
+
+		void TestProposal(const FLoadedDocument& Hit)
+		{
+			FEditSession Session(Hit);
+			Session.SetLock({Ring, {}}, true).value();
+			Session.Select({Sparks}).value();
+			const std::vector<FProperty> Items = Properties(Session.Document().Layers[0], Session.Scope());
+			const auto Field = std::ranges::find(Items, "emit.count", &FProperty::Id);
+			Check(Field != Items.end() && Field->Value == FValue{24u} && Field->Minimum == 0 &&
+			          Field->Maximum == UINT32_MAX && Field->Unit == "count" && Field->bEditable &&
+			          !std::ranges::contains(Items, "shape.radius", &FProperty::Id),
+			      "Edit.Dictionary");
+			// 固定データの依頼IDはこの試験内だけで実際に発行した依頼に対応付ける。
+			std::unique_ptr<yyjson_doc, decltype(&yyjson_doc_free)> Fixture(
+			    yyjson_read_file("docs/design/ai-editing/halve.json", 0, nullptr, nullptr), yyjson_doc_free);
+			yyjson_val* Root = yyjson_doc_get_root(Fixture.get());
+			yyjson_val* Ops = yyjson_obj_get(Root, "operations");
+			yyjson_val* Op = yyjson_arr_get_first(Ops);
+			yyjson_val* Value = yyjson_obj_get(Op, "value");
+			const auto Read = [&](const char* Name) -> std::string
+			{
+				yyjson_val* Member = yyjson_obj_get(Op, Name);
+				if (!yyjson_is_str(Member))
+				{
+					throw std::runtime_error("固定提案の文字列が不正です");
+				}
+				return yyjson_get_str(Member);
+			};
+			if (yyjson_get_uint(yyjson_obj_get(Root, "version")) != 1 ||
+			    !yyjson_equals_str(yyjson_obj_get(Root, "requestId"), "r18") || yyjson_arr_size(Ops) != 1 ||
+			    Read("op") != "set" || !yyjson_is_uint(Value) || yyjson_get_uint(Value) > UINT32_MAX)
+			{
+				throw std::runtime_error("固定提案の構造が不正です");
+			}
+			const std::array<FCommand, 1> Halve{FSet{{Read("target")},
+			                                         Read("property"),
+			                                         Read("unit"),
+			                                         static_cast<std::uint32_t>(yyjson_get_uint(Value))}};
+			const std::string Id = Session.BeginRequest(EMode::Edit).value();
+			Session.Propose(Id, Halve).value();
+			const FFieldChange& Change = Session.Candidate(false)->Fields.at(0);
+			Check(Change.Before == FValue{24u} && Change.After.Value == FValue{12u} &&
+			          Change.After.Target == Sparks && Session.Document() == Hit.Document &&
+			          !Session.IsDirty() && !Session.BeginRequest(EMode::Edit) && !Session.Propose(Id, Halve),
+			      "Edit.HalveDiff");
+			FEditSession Manual(Hit);
+			Manual.Select({Sparks}).value();
+			Manual.Edit(Count(12)).value();
+			Check(Session.Preview(false).value() == Manual.Document(), "Edit.ManualParity");
+			Session.Save().value();
+			Check(LoadDocument(Hit.File.Snapshot.Path).value().Document == Hit.Document, "Edit.PendingSave");
+			Session.BeginDrag().value();
+			Check(!Session.Accept(Id), "Edit.Busy");
+			Session.CancelDrag();
+			Session.Accept(Id).value();
+			FEffectDocument Expected = Hit.Document;
+			std::get<FBurstEmission>(Expected.Layers[0].Emission).BurstCount = 12;
+			Check(Session.Document() == Expected && Session.Revision() == 1 && Session.IsDirty(),
+			      "Edit.OnlySparks");
+			Session.Undo().value();
+			Check(Session.Document() == Hit.Document && Session.Revision() == 2 && !Session.IsDirty(),
+			      "Edit.Undo24");
+			Session.Redo().value();
+			Session.Save().value();
+			Check(LoadDocument(Hit.File.Snapshot.Path).value().Document == Expected &&
+			          Session.Revision() == 3 && !Session.IsDirty(),
+			      "Edit.RedoSave12");
+			Session.Undo().value();
+			Check(Session.IsDirty(), "Edit.DirtyAfterUndo");
+			Session.Redo().value();
+			Check(!Session.IsDirty(), "Edit.CleanAfterRedo");
+			Session.Select({Sparks, Flash}).value();
+			const std::array<FCommand, 2> Batch{FSet{Sparks, "surface.emission", "ratio", 3.},
+			                                    FSet{Flash, "visible", "bool", false}};
+			const std::string Multi = Session.BeginRequest(EMode::Edit).value();
+			Session.Propose(Multi, Batch).value();
+			Session.Accept(Multi).value();
+			Check(Session.UndoCount() == 2 && !Session.Document().Layers[2].bIsVisible &&
+			          Session.Document().Layers[0].Surface.Emission == 3,
+			      "Edit.Batch");
+			Session.Undo().value();
+			Check(Session.Document() == Expected && !Session.IsDirty(), "Edit.BatchUndo");
+		}
+
+		void TestConflicts(const FLoadedDocument& Hit)
+		{
+			FEditSession Session(Hit);
+			Check(!Session.BeginRequest(EMode::Edit) && !Session.BeginRequest(EMode::Create) &&
+			          !Session.Select({{"missing"}}),
+			      "Edit.Scope");
+			Session.Select({Sparks}).value();
+			const auto Halve = Count(12);
+			const auto Request = [&]()
+			{
+				return Session.BeginRequest(EMode::Edit).value();
+			};
+			const std::string Old = Request();
+			Session.Edit(Count(15)).value();
+			Session.Undo().value();
+			Check(!Session.Propose(Old, Halve) && Session.Document() == Hit.Document && Session.Revision() == 2,
+			      "Edit.StaleUndo");
+			const std::string Selected = Request();
+			Session.Propose(Selected, Halve).value();
+			Session.Select({Ring}).value();
+			Session.Select({Sparks}).value();
+			Check(!Session.Accept(Selected) && !Session.Candidate(false), "Edit.StaleSelection");
+			const std::string Locked = Request();
+			Session.SetLock({Ring, {}}, true).value();
+			Check(!Session.Propose(Locked, Halve), "Edit.StaleLock");
+			const std::string Discarded = Request();
+			Session.Propose(Discarded, Halve).value();
+			Session.Discard();
+			Check(!Session.Accept(Discarded) && Session.UndoCount() == 0, "Edit.Discard");
+			const std::array<FCommand, 2> Mixed{Halve[0], FSet{Ring, "shape.radius", "m", 2.}};
+			Check(!Session.Edit(Mixed) && !Session.Propose(Request(), Mixed), "Edit.OutOfScope");
+			Session.Select({Sparks, Ring}).value();
+			Check(!Session.Edit(Mixed) && !Session.Propose(Request(), Mixed) &&
+			          Session.Document() == Hit.Document,
+			      "Edit.LockedBatch");
+			const FLock Lock{Sparks, "emit.count"};
+			Session.SetLock(Lock, true).value();
+			Check(!Session.Edit(Halve) && !Session.Edit(std::array<FCommand, 1>{FRemove{Sparks}}) &&
+			          !Session.Redo(),
+			      "Edit.LockedProperty");
+			Session.SetLock(Lock, false).value();
+			Check(!Session.Edit(std::array<FCommand, 2>{Halve[0], FSet{Sparks, "end", "s", 0.1}}) &&
+			          Session.Document() == Hit.Document && Session.UndoCount() == 0,
+			      "Edit.Atomic");
+			Check(!Session.Edit(std::array<FCommand, 1>{FSet{Sparks, "name", "text", std::string("　")}}) &&
+			          !Session.Edit(std::array<FCommand, 1>{FSet{Sparks, "emit.count", "count", -1.}}) &&
+			          !Session.Edit(std::array<FCommand, 1>{FSet{Sparks, "emit.count", "s", 2u}}) &&
+			          !Session.Edit(std::array<FCommand, 2>{Halve[0], Halve[0]}),
+			      "Edit.Input");
+			Check(!Session.Propose(Request(),
+			                       std::array<FCommand, 1>{FSet{Sparks, "surface.opacity", "ratio", 0.1}}) &&
+			          !Session.Propose(Request(), std::array<FCommand, 1>{FMove{Sparks, 2}}),
+			      "Edit.ProposalLimits");
+			Session.Edit(Count(24)).value();
+			Session.BeginDrag().value();
+			Session.UpdateDrag(Halve).value();
+			Session.CancelDrag();
+			Check(!Session.CommitDrag() && Session.UndoCount() == 0 && Session.Revision() == 2 &&
+			          !Session.IsDirty(),
+			      "Edit.CancelNoChange");
+			Session.BeginDrag().value();
+			for (std::uint32_t Index = 1; Index <= 100; ++Index)
+			{
+				Session.UpdateDrag(Count(Index)).value();
+			}
+			Session.Save().value();
+			Check(LoadDocument(Hit.File.Snapshot.Path).value().Document == Hit.Document &&
+			          Session.Document() == Hit.Document &&
+			          std::get<FBurstEmission>(Session.Preview(true).value().Layers[0].Emission).BurstCount ==
+			              100,
+			      "Edit.DragSave");
+			Session.CommitDrag().value();
+			Check(Session.UndoCount() == 1 && !Session.Redo(), "Edit.DragOneEntry");
+			Session.SetLock(Lock, true).value();
+			Check(!Session.Undo() && Session.UndoCount() == 1, "Edit.BlockUndo");
+			Session.SetLock(Lock, false).value();
+			Session.Save().value();
+			Session.Undo().value();
+			Session.BeginDrag().value();
+			Session.UpdateDrag(Halve).value();
+			Session.Edit(Count(11)).value();
+			Check(!Session.CommitDrag() && Session.IsDirty() && !Session.Redo() &&
+			          !Session.Save(Hit.File.Snapshot.Path.parent_path() / "absent" / "bad.json") &&
+			          Session.IsDirty(),
+			      "Edit.BranchAndStaleDrag");
+		}
+
+		void TestLayers(FLoadedDocument Hit)
+		{
+			Hit.Document.Layers[0].ParentLayerId = Ring;
+			FEditSession Session(Hit);
+			Session.Select({Ring}).value();
+			Check(!Session.Edit(std::array<FCommand, 1>{FRemove{Ring}}) &&
+			          !Session.Edit(std::array<FCommand, 1>{FSet{Ring, "parent", "layerId", Sparks.Value}}) &&
+			          Session.Document() == Hit.Document,
+			      "Edit.References");
+			Session.Select({Ring, Sparks}).value();
+			Session.SetLock({Ring, {}}, true).value();
+			Session.Edit(std::array<FCommand, 1>{FDuplicate{}}).value();
+			const FLayerId Copy = Session.Scope().Selection[0];
+			Check(Copy != Sparks &&
+			          Session.Document().Layers[0].ParentLayerId == Session.Scope().Selection[1] &&
+			          Session.Document().Layers[0].Name == Session.Document().Layers[2].Name,
+			      "Edit.DuplicateMap");
+			Session
+			    .Edit(std::array<FCommand, 3>{FSet{Copy, "name", "text", std::string("リング")},
+			                                  FSet{Copy, "parent", "layerId", {}},
+			                                  FSet{Copy, "emit.count", "count", 5u}})
+			    .value();
+			Session.Edit(std::array<FCommand, 1>{FMove{Copy, 4}}).value();
+			Check(Session.Document().Layers[1] == Hit.Document.Layers[0] &&
+			          Session.Document().Layers.back().LayerId == Copy &&
+			          !Session.Document().Layers.back().ParentLayerId,
+			      "Edit.Independent");
+			Session.Edit(std::array<FCommand, 2>{FRemove{Copy}, FRemove{Session.Scope().Selection[1]}}).value();
+			Check(Session.Document() == Hit.Document && Session.Scope().Selection.empty(), "Edit.Remove");
+			while (Session.UndoCount())
+			{
+				Session.Undo().value();
+			}
+			Check(Session.Document() == Hit.Document, "Edit.RestoreOrder");
+			const std::array<FCommand, 2> Add{FAdd{Hit.Document.Layers[0]}, FAdd{Hit.Document.Layers[1]}};
+			Hit.Document.Layers.clear();
+			FEditSession Empty(Hit);
+			FEffectLayer Invalid = std::get<FAdd>(Add[0]).Layer;
+			Invalid.ParentLayerId = {"gee_2"};
+			Check(!Empty.Propose(Empty.BeginRequest(EMode::Create).value(),
+			                     std::array<FCommand, 2>{FAdd{Invalid}, Add[1]}),
+			      "Edit.UnresolvedTemporaryReference");
+			FLoadedDocument Imported = Hit;
+			Imported.Document.Layers = {std::get<FAdd>(Add[1]).Layer, std::get<FAdd>(Add[1]).Layer};
+			Imported.Document.Layers[0].LayerId = {"gee_18446744073709551615"};
+			Imported.Document.Layers[1].LayerId = {"gee_0"};
+			FEditSession Existing(Imported);
+			Existing.Select({{"gee_0"}}).value();
+			Check(Existing.Edit(std::array<FCommand, 1>{FDuplicate{}}).has_value(), "Edit.ReservedIds");
+			const std::string Id = Empty.BeginRequest(EMode::Create).value();
+			Empty.Propose(Id, Add).value();
+			Empty.Accept(Id).value();
+			const FEffectDocument Created = Empty.Document();
+			Empty.Undo().value();
+			Empty.Redo().value();
+			Check(Created.Layers[0].ParentLayerId == Created.Layers[1].LayerId && Empty.Document() == Created &&
+			          Created.Layers[0].LayerId != Sparks,
+			      "Edit.Create");
+		}
+
+		void TestKeys(const FLoadedDocument& Hit)
+		{
+			FEditSession Session(Hit);
+			Session.Select({Sparks}).value();
+			FPutKey Put{Sparks,
+			            "surface.opacity",
+			            "ratio",
+			            ETimeAxis::LifeRatio,
+			            {{"new"}, 0.2, 0.9, EInterpolationMode::Hold}};
+			Session.Edit(std::array<FCommand, 1>{Put}).value();
+			Put.Key.KeyId = Session.Document().Layers.front().Tracks[0].Keys.back().KeyId;
+			Put.Key.Time = 0.8;
+			Check(Put.Key.KeyId.Value != "new" && !Session.Edit(std::array<FCommand, 1>{Put}),
+			      "Edit.KeyCollision");
+			Put.Key.Time = 0.5;
+			Put.Key.Value = 0.2;
+			Session.Edit(std::array<FCommand, 1>{Put}).value();
+			Check(Session.Document().Layers[0].Tracks[0].Keys.back() == Put.Key, "Edit.KeyUpdate");
+			const std::array<FCommand, 3> Remove{FRemoveKey{Sparks, Put.Property, Put.Key.KeyId},
+			                                     FRemoveKey{Sparks, Put.Property, {"k0"}},
+			                                     FRemoveKey{Sparks, Put.Property, {"k1"}}};
+			Session.Edit(Remove).value();
+			Check(Session.Document().Layers[0].Tracks.empty(), "Edit.LastKey");
+			while (Session.UndoCount())
+			{
+				Session.Undo().value();
+			}
+			Put.Property = "motion.offset.x";
+			Put.Unit = "m";
+			Session.Edit(std::array<FCommand, 1>{Put}).value();
+			Check(Session.Document().Layers[0].Motion.OffsetMeters.has_value(), "Edit.KeyBase");
+			Session.Undo().value();
+			Check(Session.Document() == Hit.Document, "Edit.KeyUndo");
+		}
+
+		void TestAssignment(const std::filesystem::path& Root, FEffectDocument Hit)
+		{
+			const std::filesystem::path Folder = Root / "assign";
+			std::filesystem::create_directories(Folder / "assets");
+			std::ofstream(Folder / "assets/a.png") << "a";
+			std::ofstream(Folder / "assets/b.png") << "b";
+			Hit.Assets = {{{"a"}, "a", EAssetKind::Image, "assets/a.png"},
+			              {{"b"}, "b", EAssetKind::Image, "assets/b.png"}};
+			Hit.Layers[0].Surface.ImageId = {"a"};
+			Hit.Layers[1].Surface.ImageId = {"a"};
+			FEditSession Session({Hit, SaveDocument(Hit, Folder / "hit.json").value()});
+			Session.Select({Sparks}).value();
+			const std::array<FCommand, 1> Change{FSet{Sparks, "surface.image", "assetId", std::string("b")}};
+			Check(!Session.Propose(Session.BeginRequest(EMode::Edit).value(), Change), "Edit.AssetPermission");
+			const std::string Id = Session.BeginRequest(EMode::Edit, {{"b"}}).value();
+			Session.Propose(Id, Change).value();
+			std::filesystem::remove(Folder / "assets/b.png");
+			Check(!Session.Accept(Id) && Session.Document() == Hit, "Edit.AssetExpired");
+			std::ofstream(Folder / "assets/b.png") << "b";
+			Session.Edit(Change).value();
+			Check(Session.Document().Layers[0].Surface.ImageId->Value == "b" &&
+			          Session.Document().Layers[1] == Hit.Layers[1],
+			      "Edit.Asset");
+		}
+	}
+	void TestEditing(const std::filesystem::path& Root)
+	{
+		const std::filesystem::path File = Root / "edit.json";
+		std::filesystem::copy_file("docs/design/effect-data/hit.gee.json", File);
+		const FLoadedDocument Hit = LoadDocument(File).value();
+		TestConflicts(Hit);
+		std::filesystem::copy_file("docs/design/effect-data/hit.gee.json", File,
+		                           std::filesystem::copy_options::overwrite_existing);
+		TestProposal(LoadDocument(File).value());
+		TestLayers(Hit);
+		TestKeys(Hit);
+		TestAssignment(Root, Hit.Document);
+	}
+}
