@@ -3,11 +3,11 @@ on:
   pull_request:
     paths:
       - "Tests/Rendering/**"
+      - "validation/rendering/**"
       - "Source/Rendering/**"
       - "Source/Core/**"
       - "Source/Simulation/**"
       - ".github/workflows/rendering.yml"
-      - "validation/editor-stack/CMakeLists.txt"
   workflow_dispatch:
 permissions:
   contents: read
@@ -30,14 +30,14 @@ jobs:
         id: sdk
         with:
           path: build/engines
-          key: m2-v145-release-1c36f1a-${{ hashFiles('validation/editor-stack/CMakeLists.txt') }}
+          key: m2-v145-release-1c36f1a-${{ hashFiles('validation/rendering/engines/CMakeLists.txt') }}
       - name: Build external engines
         if: steps.sdk.outputs.cache-hit != 'true'
         shell: pwsh
         run: |
-          cmake -S validation/editor-stack -B build/sdk -G "Visual Studio 18 2026" -A x64 -T v145 -DPROBE_RHI=ON
+          cmake -S validation/rendering/engines -B build/sdk -G "Visual Studio 18 2026" -A x64 -T v145
           if ($LASTEXITCODE) { exit 1 }
-          cmake --build build/sdk --config Release --parallel 4 --target Diligent-GraphicsEngineD3D11-shared Diligent-GraphicsEngineD3D12-shared Diligent-GraphicsEngineVk-shared
+          cmake --build build/sdk --config Release --parallel 4
           if ($LASTEXITCODE) { exit 1 }
           New-Item build/engines -ItemType Directory -Force
           $dll = @(Get-ChildItem build/sdk -Recurse -Filter 'GraphicsEngine*_64r.dll')
