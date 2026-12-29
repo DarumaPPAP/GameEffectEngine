@@ -492,7 +492,8 @@ namespace GEE::Rendering
                 }
             }
         }
-        return Test(Capacity, 675000000, true) && Test(Capacity + 1, 300000000, false) &&
+        return Test(24, 299999999, false) && Test(24, 699999999, false) &&
+            Test(Capacity, 675000000, true) && Test(Capacity + 1, 300000000, false) &&
             Test(2, 300000000, false, true) && Test(0, 300000000, false);
     }
 }

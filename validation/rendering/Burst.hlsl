@@ -57,16 +57,8 @@ uint ParticleHash(uint Id)
     return Number(Append(Append(Hash, 48u), 47u), Id);
 }
 
-uint IsLive(uint Id)
+uint SampleLifetime(uint Id)
 {
-    if (Id >= Candidates || Time < Start || Candidates > Capacity)
-    {
-        return 0;
-    }
-    if (VariableLife == 0)
-    {
-        return Time - Start < Lifetime ? 1u : 0u;
-    }
     // life/0。可変試験は0.25～0.5秒、範囲内の刻みは整数で四捨五入する。
     uint H = ParticleHash(Id);
     H = Append(Append(Append(Append(H, 108), 105), 102), 101);
@@ -75,7 +67,22 @@ uint IsLive(uint Id)
     uint Upper = (R >> 10) * 118117u;
     uint Lower = ((Upper & 127u) << 10) + (R & 1023u) * 118117u;
     uint Delta = R * 14u + (Upper >> 7) + ((Lower + 65536u) >> 17);
-    return Time - Start < 250000000u + Delta ? 1u : 0u;
+    return 250000000u + Delta;
+}
+
+uint IsLive(uint Id)
+{
+    uint Live = 0;
+    if (Id < Candidates && Time >= Start && Candidates <= Capacity)
+    {
+        uint Life = Lifetime;
+        if (VariableLife != 0)
+        {
+            Life = SampleLifetime(Id);
+        }
+        Live = Time - Start < Life ? 1u : 0u;
+    }
+    return Live;
 }
 
 groupshared uint Sums[256];

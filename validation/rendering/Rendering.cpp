@@ -70,6 +70,11 @@ namespace GEE::Rendering
                     Factory->CreateSwapChainVk(Device, Context, Desc, Target, &Chain);
                 }
             }
+            else
+            {
+                std::puts("Expected D3D11, D3D12 or Vulkan");
+                return 1;
+            }
             if (!Device || !Context || !Chain)
             {
                 return 3;
