@@ -10,3 +10,4 @@
 
 - [パネル別の操作と確定規則案](operations.md)
 - [レイヤー編集と画面の連動](editing.md)
+- [表示言語とローカライズの受け入れ条件](localization.md)
