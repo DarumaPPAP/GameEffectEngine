@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <expected>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
@@ -18,6 +19,44 @@
 namespace GEE::Tests
 {
 	namespace FS = std::filesystem;
+
+#ifdef GEE_TEST_REPLACEMENT_BOUNDARY
+	// 外部書込みは最終照合後、実際の置換の直前にだけ行う。
+	static std::string ExternalBytes;
+	static bool bSimulateMovedOriginal = false;
+	static bool bProtectBackup = false;
+
+	BOOL WINAPI ReplaceWithExternalEdit(LPCWSTR Destination, LPCWSTR Temporary, LPCWSTR Backup, DWORD Flags,
+	                                    LPVOID Exclude, LPVOID Reserved)
+	{
+		if (bSimulateMovedOriginal)
+		{
+			// エラー1177でWindowsが保証する旧版の移動と戻り値を再現する。
+			if (MoveFileW(Destination, Backup))
+			{
+				SetLastError(ERROR_UNABLE_TO_MOVE_REPLACEMENT_2);
+			}
+			return FALSE;
+		}
+		if (!ExternalBytes.empty())
+		{
+			std::ofstream File(FS::path(Destination), std::ios::binary);
+			File << ExternalBytes;
+			File.close();
+			if (!File)
+			{
+				SetLastError(ERROR_WRITE_FAULT);
+				return FALSE;
+			}
+		}
+		const BOOL bReplaced = ReplaceFileW(Destination, Temporary, Backup, Flags, Exclude, Reserved);
+		if (bReplaced && bProtectBackup)
+		{
+			SetFileAttributesW(Backup, FILE_ATTRIBUTE_READONLY);
+		}
+		return bReplaced;
+	}
+#endif
 
 	namespace
 	{
@@ -146,6 +185,27 @@ namespace GEE::Tests
 			Saved = SaveDocument(Loaded.Document, MovedFile, &Loaded.File.Snapshot).value();
 			Check(Saved.MissingAssets.size() == 1 && !SaveDocument(Document, Moved / "other.json"),
 			      "Assets.KeepMissingReference");
+			// 既存の z が欠損したまま別の画像を登録する。作品の保存先だけでは区別できない。
+			FEffectDocument Added = Loaded.Document;
+			Added.Assets.insert(Added.Assets.end() - 1,
+			                    FEffectAsset{{"new"}, "追加", EAssetKind::Image, "assets/new.png"});
+			Added.Layers[0].Surface.ImageId = FAssetId{"new"};
+			const std::string Before = ReadBytes(MovedFile);
+			const std::expected<FSaveResult, FDocumentError> Rejected =
+			    SaveDocument(Added, MovedFile, &Saved.Snapshot);
+			Check(!Rejected && Rejected.error().Code == EDocumentError::FileAccess &&
+			          ReadBytes(MovedFile) == Before,
+			      "Assets.RejectNewMissingPreservesBytes");
+			WriteBytes(Moved / "assets/new.png", "new");
+			Loaded = LoadDocument(MovedFile).value();
+			Saved = SaveDocument(Added, MovedFile, &Loaded.File.Snapshot).value();
+			Check(Saved.MissingAssets.size() == 1 && Saved.MissingAssets.front().AssetId.Value == "z" &&
+			          LoadDocument(MovedFile).value().Document == Added,
+			      "Assets.AddWhileExistingMissing");
+			FS::remove(Moved / "assets/new.png");
+			Saved = SaveDocument(Added, MovedFile, &Saved.Snapshot).value();
+			Check(Saved.MissingAssets.size() == 2, "Assets.SavedAdditionIsExisting");
+			WriteBytes(Moved / "assets/new.png", "new");
 			WriteBytes(Moved / "assets/z.png", "z");
 			Check(LoadDocument(MovedFile).value().File.MissingAssets.empty(), "Assets.Recovery");
 			FS::create_hard_link(Moved / "assets/z.png", Root / "outside.png");
@@ -197,6 +257,49 @@ namespace GEE::Tests
 			const std::expected<FSaveResult, FDocumentError> Conflict = SaveDocument(Document, File, &Snapshot);
 			Check(!Conflict && Conflict.error().Code == EDocumentError::Conflict && ReadBytes(File) == External,
 			      "Save.SameSizeAndTimestampConflict");
+#ifdef GEE_TEST_REPLACEMENT_BOUNDARY
+			WriteBytes(File, Snapshot.Bytes);
+			ExternalBytes = External;
+			const std::expected<FSaveResult, FDocumentError> Late = SaveDocument(Document, File, &Snapshot);
+			ExternalBytes.clear();
+			const bool bReplaced = !Late && Late.error().Code == EDocumentError::ConflictAfterReplacement;
+			Check(bReplaced && LoadDocument(File).value().Document == Document, "Save.ConflictAfterReplacement");
+			if (bReplaced)
+			{
+				const FS::path Backup = File.parent_path() / Late.error().Location;
+				Check(Backup.extension() == ".bak" && ReadBytes(Backup) == External, "Save.PreserveExternalBackup");
+				const FS::path Recovered = File.parent_path() / "recovered.json";
+				FS::copy_file(Backup, Recovered);
+				Check(ReadBytes(Recovered) == External && LoadDocument(Recovered).value().File.Snapshot.Bytes == External,
+				      "Save.RecoverExternalBytes");
+				FS::remove(Backup);
+			}
+			WriteBytes(File, Snapshot.Bytes);
+			bProtectBackup = true;
+			const std::expected<FSaveResult, FDocumentError> Cleanup = SaveDocument(Document, File, &Snapshot);
+			bProtectBackup = false;
+			const bool bCleanupFailed = !Cleanup && Cleanup.error().Code == EDocumentError::BackupCleanup;
+			Check(bCleanupFailed && LoadDocument(File).value().Document == Document, "Save.BackupCleanup");
+			if (bCleanupFailed)
+			{
+				const FS::path Backup = File.parent_path() / Cleanup.error().Location;
+				Check(ReadBytes(Backup) == Snapshot.Bytes, "Save.CleanupPreservesOriginal");
+				SetFileAttributesW(Backup.c_str(), FILE_ATTRIBUTE_NORMAL);
+				FS::remove(Backup);
+			}
+			WriteBytes(File, Snapshot.Bytes);
+			bSimulateMovedOriginal = true;
+			const std::expected<FSaveResult, FDocumentError> Moved = SaveDocument(Document, File, &Snapshot);
+			bSimulateMovedOriginal = false;
+			const bool bHasBackup = !Moved && Moved.error().Code == EDocumentError::OriginalMovedToBackup;
+			Check(bHasBackup && !FS::exists(File), "Save.MovedOriginalNotAutoRestored");
+			if (bHasBackup)
+			{
+				const FS::path Backup = File.parent_path() / Moved.error().Location;
+				FS::rename(Backup, File);
+				Check(ReadBytes(File) == Snapshot.Bytes, "Save.RecoverMovedOriginal");
+			}
+#endif
 			FS::remove(File);
 			Check(!SaveDocument(Document, File, &Snapshot) && !FS::exists(File), "Save.ExternalDeletion");
 		}
@@ -244,12 +347,15 @@ namespace GEE::Tests
 		TestVariants(Root, Edited);
 		TestAssets(Root, Edited);
 		TestSaveFailures(File, Loaded);
-		for (const FS::directory_entry& Entry : FS::directory_iterator(Root))
+		bool bHasTemporaryFiles = false;
+		for (const FS::directory_entry& Entry : FS::recursive_directory_iterator(Root))
 		{
 			if (Entry.path().extension() == ".tmp" || Entry.path().extension() == ".bak")
 			{
-				Check(false, "Save.TemporaryLeak");
+				bHasTemporaryFiles = true;
+				break;
 			}
 		}
+		Check(!bHasTemporaryFiles, "Save.TemporaryLeak");
 	}
 }

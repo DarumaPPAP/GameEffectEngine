@@ -4,12 +4,27 @@
 #include "FileReplacement.h"
 #include "DocumentValidation.h"
 #include <algorithm>
+#include <span>
 #include <utility>
 
 namespace GEE::Persistence
 {
 	namespace
 	{
+		FFileSnapshot MakeSnapshot(std::filesystem::path Path, std::string Bytes,
+		                           const Core::FEffectDocument& Document)
+		{
+			FFileSnapshot Snapshot{std::move(Path), std::move(Bytes), {}};
+			Snapshot.AssetPaths.reserve(Document.Assets.size());
+			for (const Core::FEffectAsset& Asset : Document.Assets)
+			{
+				// 形式版1ではパスが素材IDと種別を一意に表す。表示名の変更は判定に含めない。
+				Snapshot.AssetPaths.push_back(Asset.RelativePath);
+			}
+			std::ranges::sort(Snapshot.AssetPaths);
+			return Snapshot;
+		}
+
 		std::expected<std::filesystem::path, FDocumentError> AbsolutePath(const std::filesystem::path& Path)
 		{
 			std::error_code Error;
@@ -45,13 +60,14 @@ namespace GEE::Persistence
 			return std::unexpected(
 			    FDocumentError{EDocumentError::InvalidDocument, Check.error().Location, Check.error().Reason});
 		}
+		FFileSnapshot Snapshot = MakeSnapshot(std::move(*Path), std::move(*Bytes), *Document);
 		std::expected<std::vector<FMissingAsset>, FDocumentError> Missing =
-		    Private::CheckAssets(*Document, Path->parent_path());
+		    Private::CheckAssets(*Document, Snapshot.Path.parent_path(), Snapshot.AssetPaths);
 		if (!Missing)
 		{
 			return std::unexpected(Missing.error());
 		}
-		return FLoadedDocument{std::move(*Document), {{std::move(*Path), std::move(*Bytes)}, std::move(*Missing)}};
+		return FLoadedDocument{std::move(*Document), {std::move(Snapshot), std::move(*Missing)}};
 	}
 
 	std::expected<FSaveResult, FDocumentError> SaveDocument(const Core::FEffectDocument& Document,
@@ -73,16 +89,13 @@ namespace GEE::Persistence
 			return std::unexpected(
 			    FDocumentError{EDocumentError::InvalidDocument, Check.error().Location, Check.error().Reason});
 		}
+		const std::span<const std::string> Existing = Expected ? std::span<const std::string>(Expected->AssetPaths)
+		                                                       : std::span<const std::string>{};
 		std::expected<std::vector<FMissingAsset>, FDocumentError> Missing =
-		    Private::CheckAssets(Document, Path->parent_path());
+		    Private::CheckAssets(Document, Path->parent_path(), Existing);
 		if (!Missing)
 		{
 			return std::unexpected(Missing.error());
-		}
-		if (!Expected && !Missing->empty())
-		{
-			return std::unexpected(
-			    FDocumentError{EDocumentError::FileAccess, "/assets", "新規保存先に素材が不足しています"});
 		}
 		// 呼出元の配列順と表示順を保ち、保存対象のコピーだけを整列する。
 		Core::FEffectDocument Ordered = Document;
@@ -104,7 +117,7 @@ namespace GEE::Persistence
 		{
 			return std::unexpected(Bytes.error());
 		}
-		FFileSnapshot Output{std::move(*Path), std::move(*Bytes)};
+		FFileSnapshot Output = MakeSnapshot(std::move(*Path), std::move(*Bytes), Ordered);
 		std::expected<void, FDocumentError> Saved = Private::WriteAndReplace(Output, Expected, Ordered);
 		if (!Saved)
 		{

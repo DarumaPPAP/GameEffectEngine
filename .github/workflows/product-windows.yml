@@ -30,6 +30,8 @@ jobs:
           $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
           $msbuild = & $vswhere -latest -products '*' -version '[18.0,19.0)' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -find 'MSBuild\Current\Bin\amd64\MSBuild.exe'
           if (!$msbuild) { throw 'VS 2026 MSBuild missing' }
+          $vcvars = & $vswhere -latest -products '*' -version '[18.0,19.0)' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -find 'VC\Auxiliary\Build\vcvars64.bat'
+          "VCVARS=$vcvars" >> $env:GITHUB_ENV
           & $msbuild -version
           & $msbuild GameEffectEngine.slnx /m /t:Rebuild /p:Platform=x64 /p:Configuration=${{ matrix.configuration }} /v:detailed *> product.log
           if ($LASTEXITCODE) { Get-Content product.log -Tail 120; throw 'Build failed' }
@@ -49,3 +51,16 @@ jobs:
         run: |
           & ".\build\bin\x64\${{ matrix.configuration }}\gee_tests\gee_tests.exe"
           if ($LASTEXITCODE) { throw 'Product tests failed' }
+      - name: Check replacement and backup recovery
+        if: matrix.configuration == 'Debug'
+        shell: cmd
+        run: |
+          call "%VCVARS%" || exit /b 1
+          mkdir build\boundary || exit /b 1
+          set "FLAGS=/nologo /std:c++23 /MDd /EHsc /utf-8 /Zc:__cplusplus /W4 /ISource\Core\Public /ISource\Persistence\Public"
+          cl %FLAGS% /c /ITests\Persistence /FIReplacementBoundary.h Source\Persistence\Private\WindowsFileReplacement.cpp /Fobuild\boundary\Replacement.obj || exit /b 1
+          cl %FLAGS% /DGEE_TEST_REPLACEMENT_BOUNDARY /Fobuild\boundary\ /Febuild\boundary\tests.exe ^
+            Tests\TestMain.cpp Tests\Core\DocumentValidationTests.cpp Tests\Persistence\DocumentIOTests.cpp ^
+            build\boundary\Replacement.obj build\bin\x64\Debug\gee_persistence\gee_persistence.lib ^
+            build\bin\x64\Debug\gee_core\gee_core.lib ole32.lib /link /DEBUG || exit /b 1
+          build\boundary\tests.exe || exit /b 1

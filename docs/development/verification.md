@@ -47,14 +47,26 @@ foreach ($config in 'Debug','Release') {
 | IO.EscapedDuplicate、IO.Version、IO.UnknownField | デコード後の重複、未知版、未対応項目を拒否 |
 | Assets.RelocateAndReplace、Assets.Missing、Assets.Recovery | 共有素材の片側の変更、フォルダ移動、欠損の警告と復旧 |
 | Save.LockedDestination、Save.SameSizeAndTimestampConflict、Save.ExternalDeletion | 置換失敗、同じサイズ・日時の外部変更、削除で上書きを止める |
+| Assets.RejectNewMissingPreservesBytes、Assets.AddWhileExistingMissing | 登録済みの欠損と新規素材の欠損を区別し、拒否時は原文を維持 |
+| Core.NegativeStart、Core.EqualTimes、Core.ZeroPeriod | 時刻のエラー位置と理由が違反項目に対応する |
+
+置換境界の追加試験は製品CIのDebugジョブ末尾の手順を使う。Debugのビルド後に、リポジトリ直下のx64開発者コマンドプロンプトで `mkdir build\boundary` 以降を実行する（作成済みならmkdirは省略）。試験用に `WindowsFileReplacement.cpp` だけに `/FIReplacementBoundary.h` を適用する。最終照合直後の外部書込みと、置換直後の退避版の読み取り専用化には実際の ReplaceFileW を使う。エラー1177は旧版の移動と戻り値だけを模擬する。
 
 ### 形式版1の対応範囲
 
 層、発生、運動、形状・帯、表面、素材参照、キーと制御点を型付きで復元する。構造と作品の意味を別々に検査する。整数項目は符号なし32ビットの整数表記で受け取る。素材は作品と同じディレクトリの `assets/` に用意する。再解析ポイントを経由する素材参照は拒否する。画像の寸法、OBJの内容、補間・再生結果は対象外。
 
-[LoadDocument と SaveDocument](../../Source/Persistence/Public/DocumentIO.h) は作品と別に保存元の絶対パスと原文を保持する。新規保存は素材が揃い、保存先が存在しない場合だけ許す。上書き時には直近の成功結果の Snapshot を渡す。既存の欠損素材は参照を残し、警告を返す。
+[LoadDocument と SaveDocument](../../Source/Persistence/Public/DocumentIO.h) は作品と別に保存元の絶対パス、原文、検証済みの素材相対パスを保持する。新規保存は素材が揃い、保存先が存在しない場合だけ許す。上書き時には直近の成功結果の Snapshot をそのまま渡す。登録済みの欠損素材は参照を残し、警告を返す。追加した素材が欠損している場合は上書きも拒否する。
 
-同じフォルダの一時ファイルを再読込し、出力バイトと作品を照合する。置換直前に旧JSONの全バイトを比較し、不一致なら中止する。比較から置換までの間は排他を保証できないため、ReplaceFileW が退避した版も比較する。競合時は更新済みの保存先と退避ファイルを残し、エラーの Location に同じディレクトリ内の退避名を返す。再保存前に両方を確認する。素材群を含む原子的な保存や電源断時の復旧は保証しない。
+同じフォルダの一時ファイルを再読込し、出力バイトと作品を照合する。置換直前に旧JSONの全バイトを比較し、不一致なら `Conflict` で中止する。比較から置換までの排他は保証できないため、[ReplaceFileW](https://learn.microsoft.com/en-us/windows/win32/api/winbase/nf-winbase-replacefilew) が退避した版も比較する。一致した場合だけ同じハンドルで削除を要求する。
+
+次の3件ではエラーの Location に保存先と同じフォルダの退避名を返す。自動復元や再試行をせず、本体と退避先を確認し、必要な版を別名にコピーして再読込する。素材群を含む原子的な保存や電源断時の復旧は保証しない。
+
+| エラー | 本体と旧版 |
+| --- | --- |
+| OriginalMovedToBackup | 置換失敗（1177）。旧版は退避先に移動済みで、本体名に新版はない |
+| ConflictAfterReplacement | 本体は更新済み。退避版が不一致または確認不能で、削除しない |
+| BackupCleanup | 本体は更新済み。退避版は一致したが削除に失敗 |
 
 ## M0限定の技術試作（製品開発の前提外）
 

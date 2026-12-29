@@ -32,21 +32,14 @@ namespace GEE::Persistence::Private
 		};
 	}
 
-	std::expected<std::string, FDocumentError> ReadFileBytes(const std::filesystem::path& Path)
+	static std::expected<std::string, FDocumentError> ReadHandleBytes(HANDLE Handle)
 	{
-		HANDLE Raw = CreateFileW(Path.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING,
-		                         FILE_FLAG_SEQUENTIAL_SCAN, nullptr);
-		if (Raw == INVALID_HANDLE_VALUE)
-		{
-			return std::unexpected(FileError("Open", GetLastError()));
-		}
-		FFileHandle Handle(Raw, CloseHandle);
 		std::string Bytes;
 		std::array<char, 32768> Buffer;
 		for (;;)
 		{
 			DWORD Count = 0;
-			if (!ReadFile(Handle.get(), Buffer.data(), static_cast<DWORD>(Buffer.size()), &Count, nullptr))
+			if (!ReadFile(Handle, Buffer.data(), static_cast<DWORD>(Buffer.size()), &Count, nullptr))
 			{
 				return std::unexpected(FileError("Read", GetLastError()));
 			}
@@ -56,6 +49,18 @@ namespace GEE::Persistence::Private
 			}
 			Bytes.append(Buffer.data(), Count);
 		}
+	}
+
+	std::expected<std::string, FDocumentError> ReadFileBytes(const std::filesystem::path& Path)
+	{
+		HANDLE Raw = CreateFileW(Path.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING,
+		                         FILE_FLAG_SEQUENTIAL_SCAN, nullptr);
+		if (Raw == INVALID_HANDLE_VALUE)
+		{
+			return std::unexpected(FileError("Open", GetLastError()));
+		}
+		FFileHandle Handle(Raw, CloseHandle);
+		return ReadHandleBytes(Handle.get());
 	}
 
 	std::expected<void, FDocumentError> WriteAndReplace(const FFileSnapshot& Output, const FFileSnapshot* Expected,
@@ -128,8 +133,8 @@ namespace GEE::Persistence::Private
 			Temp.Path.clear();
 			return {};
 		}
-		std::expected<std::string, FDocumentError> Before = ReadFileBytes(Output.Path);
-		if (!Before || *Before != Expected->Bytes)
+		if (const std::expected<std::string, FDocumentError> Before = ReadFileBytes(Output.Path);
+		    !Before || *Before != Expected->Bytes)
 		{
 			return std::unexpected(
 			    FDocumentError{EDocumentError::Conflict, "/", "保存先が変更・削除されたか使用中です"});
@@ -138,23 +143,33 @@ namespace GEE::Persistence::Private
 		if (!ReplaceFileW(Output.Path.c_str(), Temp.Path.c_str(), Backup.c_str(), 0, nullptr, nullptr))
 		{
 			const DWORD Code = GetLastError();
-			if (Code == ERROR_UNABLE_TO_MOVE_REPLACEMENT_2 && !MoveFileW(Backup.c_str(), Output.Path.c_str()))
+			if (Code == ERROR_UNABLE_TO_MOVE_REPLACEMENT_2)
 			{
-				return std::unexpected(FDocumentError{EDocumentError::Replacement, Backup.filename().string(),
-				                                      "元ファイルを退避しました。復旧が必要です"});
+				return std::unexpected(FDocumentError{EDocumentError::OriginalMovedToBackup, Backup.filename().string(),
+				                                      "置換に失敗しました。退避した旧版と保存先を確認してください"});
 			}
 			return std::unexpected(
 			    FDocumentError{EDocumentError::Replacement, "/", "置換できません: " + std::to_string(Code)});
 		}
 		Temp.Path.clear();
-		std::expected<std::string, FDocumentError> Replaced = ReadFileBytes(Backup);
+		// 照合後に同名の別ファイルを削除しないよう、同じハンドルで比較と削除を行う。
+		HANDLE BackupRaw = CreateFileW(Backup.c_str(), GENERIC_READ | DELETE, FILE_SHARE_READ, nullptr,
+		                               OPEN_EXISTING, FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
+		if (BackupRaw == INVALID_HANDLE_VALUE)
+		{
+			return std::unexpected(FDocumentError{EDocumentError::ConflictAfterReplacement, Backup.filename().string(),
+			                                      "保存先は更新済みです。退避した旧版を確認できません"});
+		}
+		FFileHandle BackupHandle(BackupRaw, CloseHandle);
+		const std::expected<std::string, FDocumentError> Replaced = ReadHandleBytes(BackupHandle.get());
 		if (!Replaced || *Replaced != Expected->Bytes)
 		{
-			return std::unexpected(FDocumentError{
-			    EDocumentError::ConflictAfterReplacement, Backup.filename().string(),
-			    "置換時に競合しました。保存先は更新済みで、競合した原文を同じフォルダに退避しました"});
+			return std::unexpected(FDocumentError{EDocumentError::ConflictAfterReplacement, Backup.filename().string(),
+			                                      Replaced ? "保存先は更新済みです。退避した旧版に外部変更があります"
+			                                               : "保存先は更新済みです。退避した旧版を読み取れません"});
 		}
-		if (!DeleteFileW(Backup.c_str()))
+		FILE_DISPOSITION_INFO Disposition{TRUE};
+		if (!SetFileInformationByHandle(BackupHandle.get(), FileDispositionInfo, &Disposition, sizeof(Disposition)))
 		{
 			return std::unexpected(FDocumentError{EDocumentError::BackupCleanup, Backup.filename().string(),
 			                                      "保存は完了しましたが退避ファイルを削除できません"});

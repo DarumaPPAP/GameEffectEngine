@@ -374,18 +374,27 @@ namespace GEE::Core
 		for (std::size_t Index = 0; Index < Document.Layers.size(); ++Index)
 		{
 			const FEffectLayer& Layer = Document.Layers[Index];
-			const auto Failure = [&](const char* Field)
+			const auto Failure = [&](const char* Field, const char* Reason = "値域または項目の組み合わせが不正です")
 			{
 				return std::unexpected(
 				    FValidationError{"/layers/" + std::to_string(Index) + Field,
-				                     "値域または項目の組み合わせが不正です: " + Layer.LayerId.Value});
+				                     std::string(Reason) + ": " + Layer.LayerId.Value});
 			};
-			if (!IsNonNegative(Layer.StartTimeSeconds) ||
-			    !(Layer.StartTimeSeconds < Layer.EndTimeSeconds &&
-			      Layer.EndTimeSeconds <= Document.DurationSeconds) ||
-			    (Layer.PeriodSeconds && !IsPositive(*Layer.PeriodSeconds)))
+			if (!IsNonNegative(Layer.StartTimeSeconds))
 			{
-				return Failure("/start");
+				return Failure("/start", "開始時刻には0以上の有限値が必要です");
+			}
+			if (!IsFinite(Layer.EndTimeSeconds) || Layer.EndTimeSeconds > Document.DurationSeconds)
+			{
+				return Failure("/end", "終了時刻には作品時間を超えない有限値が必要です");
+			}
+			if (Layer.EndTimeSeconds <= Layer.StartTimeSeconds)
+			{
+				return Failure("/end", "終了時刻は開始時刻より後に設定してください");
+			}
+			if (Layer.PeriodSeconds && !IsPositive(*Layer.PeriodSeconds))
+			{
+				return Failure("/period", "反復周期には正の有限値が必要です");
 			}
 			if (!std::ranges::all_of(Layer.Transform.PositionMeters, IsFinite) ||
 			    !std::ranges::all_of(Layer.Transform.RotationDegrees, IsFinite) ||

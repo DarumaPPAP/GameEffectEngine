@@ -1,6 +1,7 @@
 #include "AssetPath.h"
 #include "EffectLayer.h"
 #include <Windows.h>
+#include <algorithm>
 #include <system_error>
 #include <unordered_map>
 #include <utility>
@@ -44,8 +45,9 @@ namespace GEE::Persistence::Private
 		}
 	}
 
-	std::expected<std::vector<FMissingAsset>, FDocumentError> CheckAssets(const Core::FEffectDocument& Document,
-	                                                                      const std::filesystem::path& Directory)
+	std::expected<std::vector<FMissingAsset>, FDocumentError> CheckAssets(
+	    const Core::FEffectDocument& Document, const std::filesystem::path& Directory,
+	    std::span<const std::string> ExistingPaths)
 	{
 		std::vector<FMissingAsset> Missing;
 		if (Document.Assets.empty())
@@ -71,6 +73,11 @@ namespace GEE::Persistence::Private
 				{
 					continue;
 				}
+			}
+			if (!std::ranges::binary_search(ExistingPaths, Asset.RelativePath))
+			{
+				return std::unexpected(FDocumentError{EDocumentError::FileAccess, "/assets",
+				                                      "新規素材が見つかりません: " + Asset.RelativePath});
 			}
 			Indices.emplace(Asset.AssetId.Value, Missing.size());
 			Missing.push_back({Asset.AssetId, {}});

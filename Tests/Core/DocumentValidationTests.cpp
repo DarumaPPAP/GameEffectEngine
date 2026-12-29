@@ -3,6 +3,7 @@
 #include "EffectLayer.h"
 #include <algorithm>
 #include <array>
+#include <expected>
 #include <limits>
 #include <string>
 #include <variant>
@@ -41,7 +42,28 @@ namespace GEE::Tests
 		Check(!ValidateDocument(Document), "Core.DuplicateLayerId");
 		Document = Hit;
 		Document.Layers[0].EndTimeSeconds = Document.DurationSeconds + 1;
-		Check(!ValidateDocument(Document), "Core.TimeRange");
+		const auto HasTimeError = [&](const char* Location, const char* Reason)
+		{
+			const std::expected<void, FValidationError> Result = ValidateDocument(Document);
+			return !Result && Result.error().Location == Location && Result.error().Reason.contains(Reason);
+		};
+		Check(HasTimeError("/layers/0/end", "作品時間"), "Core.TimeRange");
+		Document = Hit;
+		Document.Layers[1].StartTimeSeconds = -1;
+		Check(HasTimeError("/layers/1/start", "開始"), "Core.NegativeStart");
+		Document.Layers[1].StartTimeSeconds = 0.5;
+		Document.Layers[1].EndTimeSeconds = 0.5;
+		Check(HasTimeError("/layers/1/end", "開始時刻より後"), "Core.EqualTimes");
+		Document.Layers[1].EndTimeSeconds = 0.25;
+		Check(HasTimeError("/layers/1/end", "開始時刻より後"), "Core.ReversedTimes");
+		Document.Layers[1].StartTimeSeconds = 0;
+		Document.Layers[1].EndTimeSeconds = Document.DurationSeconds;
+		Document.Layers[1].PeriodSeconds = 0;
+		Check(HasTimeError("/layers/1/period", "反復周期"), "Core.ZeroPeriod");
+		Document.Layers[1].PeriodSeconds = -1;
+		Check(HasTimeError("/layers/1/period", "反復周期"), "Core.NegativePeriod");
+		Document.Layers[1].PeriodSeconds = 0.25;
+		Check(ValidateDocument(Document).has_value(), "Core.TimeBoundaries");
 		Document = Hit;
 		std::get<FBurstEmission>(Document.Layers.front().Emission).LifeSeconds = {1.0, 0.5};
 		Check(!ValidateDocument(Document), "Core.LifeRange");

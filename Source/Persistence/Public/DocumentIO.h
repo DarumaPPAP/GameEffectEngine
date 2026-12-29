@@ -21,7 +21,8 @@ namespace GEE::Persistence
 		Verification,
 		Replacement,
 		ConflictAfterReplacement,
-		BackupCleanup
+		BackupCleanup,
+		OriginalMovedToBackup
 	};
 
 	/** 作品内の位置またはファイル操作と失敗理由。 */
@@ -44,6 +45,8 @@ namespace GEE::Persistence
 	{
 		std::filesystem::path Path;
 		std::string Bytes;
+		/** 既存の欠損を新規登録と区別するため、検証済みの相対パスを昇順で保持する。 */
+		std::vector<std::string> AssetPaths;
 	};
 
 	/** 次回の上書きに使う比較元と、保存先で欠損している素材。 */
@@ -64,9 +67,13 @@ namespace GEE::Persistence
 	[[nodiscard]] std::expected<FLoadedDocument, FDocumentError> LoadDocument(
 	    const std::filesystem::path& FilePath);
 	/**
-	 * 比較元を省略した場合は新規保存に限る。置換前の失敗では旧ファイルを維持する。
-	 * ConflictAfterReplacement と BackupCleanup では保存先は更新済み。
-	 * Location に残した退避名を返すため、再保存前に両方の内容を確認する。
+	 * 比較元には直近の読込・保存結果を変更せずに渡す。省略時は新規保存に限る。
+	 * 欠損を許すのは比較元に登録済みの素材だけ。Conflict では置換を実行しない。
+	 * OriginalMovedToBackup では置換が失敗し、旧版は退避先にある。
+	 * ConflictAfterReplacement（旧版が不一致または照合不能）と
+	 * BackupCleanup（旧版が一致し削除に失敗）では本体の置換は成功している。
+	 * 上記の退避を伴う3件は Location に保存先と同じフォルダの退避名を返す。
+	 * 自動再試行や復元をせず、本体と退避先を確認してから再読込すること。
 	 */
 	[[nodiscard]] std::expected<FSaveResult, FDocumentError> SaveDocument(const Core::FEffectDocument& Document,
 	                                                                      const std::filesystem::path& FilePath,
