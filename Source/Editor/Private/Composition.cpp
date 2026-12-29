@@ -1,5 +1,8 @@
 #include "Composition.h"
 #include <QPainter>
+#include <QMouseEvent>
+#include <QTransform>
+#include <numbers>
 #include <QRadialGradient>
 #include <algorithm>
 #include <cmath>
@@ -10,6 +13,154 @@
 namespace GEE::Editor
 {
 	using namespace Simulation;
+
+	namespace
+	{
+		// 正面は+Z側。透視除算前の座標を保持し、平面内でも奥行きを補間する。
+		struct FCamera
+		{
+			static constexpr double Distance = 4.5;
+			static constexpr double Near = 0.05;
+			double CosYaw;
+			double SinYaw;
+			double CosPitch;
+			double SinPitch;
+
+			FCamera(double Yaw, double Pitch)
+			    : CosYaw(std::cos(Yaw)), SinYaw(std::sin(Yaw)),
+			      CosPitch(std::cos(Pitch)), SinPitch(std::sin(Pitch))
+			{
+			}
+
+			FVector Rotate(const FVector& V) const
+			{
+				const double Z = SinYaw * V[0] + CosYaw * V[2];
+				return {CosYaw * V[0] - SinYaw * V[2], CosPitch * V[1] - SinPitch * Z,
+				        SinPitch * V[1] + CosPitch * Z};
+			}
+
+			void DrawFloor(QPainter& Painter, double Unit) const
+			{
+				const auto Line = [&](FVector A, FVector B, QColor Color)
+				{
+					A = Rotate(A);
+					B = Rotate(B);
+					if (A[2] > B[2])
+					{
+						std::swap(A, B);
+					}
+					constexpr double Limit = Distance - Near;
+					if (A[2] >= Limit)
+					{
+						return;
+					}
+					if (B[2] > Limit)
+					{
+						const double T = (Limit - A[2]) / (B[2] - A[2]);
+						B = {std::lerp(A[0], B[0], T), std::lerp(A[1], B[1], T), Limit};
+					}
+					Painter.setPen(QPen(Color, 1));
+					Painter.drawLine(QPointF(A[0], -A[1]) * (Unit * Distance / (Distance - A[2])),
+					    QPointF(B[0], -B[1]) * (Unit * Distance / (Distance - B[2])));
+				};
+				constexpr double Extent = 10;
+				for (int I = -40; I <= 40; ++I)
+				{
+					const double P = I * 0.25;
+					const QColor Tint = I % 4 == 0 ? QColor("#353e50") : QColor("#1d2431");
+					Line({-Extent, 0, P}, {Extent, 0, P}, I == 0 ? QColor("#a5525c") : Tint);
+					Line({P, 0, -Extent}, {P, 0, Extent}, I == 0 ? QColor("#4377b9") : Tint);
+				}
+			}
+
+			void DrawAxes(QPainter& Painter, QPointF Origin) const
+			{
+				Painter.save();
+				Painter.translate(Origin);
+				Painter.setCompositionMode(QPainter::CompositionMode_SourceOver);
+				const auto Axis = [&](FVector V, const QColor& Color, const QString& Label)
+				{
+					const FVector Direction = Rotate(V);
+					const QPointF Offset(Direction[0], -Direction[1]);
+					Painter.setPen(QPen(Color, 2));
+					Painter.drawLine(QPointF(), Offset * 23);
+					Painter.drawText(QRectF(Offset * 32 - QPointF(8, 9), QSizeF(16, 18)), Qt::AlignCenter, Label);
+				};
+				Axis({1, 0, 0}, QColor("#ff8182"), "X");
+				Axis({0, 1, 0}, QColor("#84d59a"), "Y");
+				Axis({0, 0, 1}, QColor("#72b3ff"), "Z");
+				Painter.restore();
+			}
+		};
+
+		// 粒の追加回転はローカルのX、Y、Zの順。発生元の基底は親の変形を含む。
+		FVector WorldVector(const FElement& E, const FVector& V)
+		{
+			FVector Result{};
+			for (std::size_t I = 0; I < 3; ++I)
+			{
+				Result[I] = E.Basis[0][I] * V[0] + E.Basis[1][I] * V[1] + E.Basis[2][I] * V[2];
+			}
+			return Result;
+		}
+
+		QTransform ProjectPlane(const FCamera& Camera, const FElement& E, const FVector& Position, double Scale)
+		{
+			constexpr double Radians = std::numbers::pi / 180;
+			const double Cx = std::cos(E.RotationDegrees[0] * Radians);
+			const double Sx = std::sin(E.RotationDegrees[0] * Radians);
+			const double Cy = std::cos(E.RotationDegrees[1] * Radians);
+			const double Sy = std::sin(E.RotationDegrees[1] * Radians);
+			const double Cz = std::cos(E.RotationDegrees[2] * Radians);
+			const double Sz = std::sin(E.RotationDegrees[2] * Radians);
+			const FVector X = Camera.Rotate(WorldVector(E, {Cz * Cy, Sz * Cy, -Sy}));
+			const FVector Y = Camera.Rotate(WorldVector(E, {Cz * Sy * Sx - Sz * Cx, Sz * Sy * Sx + Cz * Cx, Cy * Sx}));
+			const double Depth = FCamera::Distance - Position[2];
+			return QTransform(X[0] * E.Scale[0] * Scale, -X[1] * E.Scale[0] * Scale, -X[2] * E.Scale[0] / Depth,
+			                  Y[0] * E.Scale[1] * Scale, -Y[1] * E.Scale[1] * Scale, -Y[2] * E.Scale[1] / Depth,
+			                  Position[0] * Scale, -Position[1] * Scale, 1.);
+		}
+	}
+
+	void FComposition::SetPerspective(bool bEnabled)
+	{
+		bPerspective = bEnabled;
+		update();
+	}
+
+	void FComposition::ResetCamera()
+	{
+		Yaw = InitialYaw;
+		Pitch = InitialPitch;
+		update();
+	}
+
+	void FComposition::mousePressEvent(QMouseEvent* Event)
+	{
+		Previous = Event->position();
+	}
+
+	void FComposition::mouseMoveEvent(QMouseEvent* Event)
+	{
+		if (bPerspective && Event->buttons().testFlag(Qt::LeftButton))
+		{
+			const QPointF Delta = Event->position() - Previous;
+			Previous = Event->position();
+			constexpr double RadiansPerPixel = 0.008;
+			Yaw -= Delta.x() * RadiansPerPixel;
+			Pitch = std::clamp(Pitch + Delta.y() * RadiansPerPixel, -1.52, 1.52);
+			update();
+		}
+	}
+
+	void FComposition::mouseDoubleClickEvent(QMouseEvent* Event)
+	{
+		Previous = Event->position();
+		if (bPerspective && Event->button() == Qt::LeftButton)
+		{
+			ResetCamera();
+		}
+	}
 
 	void FComposition::SetDocument(const Core::FEffectDocument& Document)
 	{
@@ -87,7 +238,13 @@ namespace GEE::Editor
 		Painter.setClipRect(View);
 		Painter.fillRect(View, QColor("#090b11"));
 		const double Unit = Height * 0.36;
-		if (bGrid)
+		const FCamera Camera(Yaw, Pitch);
+		Painter.setRenderHint(QPainter::Antialiasing);
+		if (bGrid && bPerspective)
+		{
+			Camera.DrawFloor(Painter, Unit);
+		}
+		else if (bGrid)
 		{
 			Painter.setPen(QColor("#191d26"));
 			for (int I = -12; I <= 12; ++I)
@@ -97,13 +254,19 @@ namespace GEE::Editor
 				Painter.drawLine(QLineF(View.left(), P, View.right(), P));
 			}
 		}
-		Painter.setRenderHint(QPainter::Antialiasing);
-		// 最前面の層が先頭。先行版では平面と円形の見た目を2Dで近似する。
+		// 手前の層から格納した作品を背面から合成する。
 		for (auto It = Frame.rbegin(); It != Frame.rend(); ++It)
 		{
 			const FElement& E = *It;
 			const FLayer& Layer = Compiled->Layers()[E.Birth.LayerIndex];
-			const QPointF Center(E.Position[0] * Unit, -E.Position[1] * Unit);
+			const FVector Position = bPerspective ? Camera.Rotate(E.Position) : E.Position;
+			const double Depth = FCamera::Distance - Position[2];
+			if (bPerspective && Depth <= FCamera::Near)
+			{
+				continue;
+			}
+			const double Scale = bPerspective ? Unit * FCamera::Distance / Depth : Unit;
+			const QPointF Center(Position[0] * Scale, -Position[1] * Scale);
 			const auto Channel = [&](double Value)
 			{
 				return static_cast<float>(std::clamp(Value * E.Emission, 0., 1.));
@@ -114,27 +277,55 @@ namespace GEE::Editor
 			                               ? QPainter::CompositionMode_Plus : QPainter::CompositionMode_SourceOver);
 			if (const Core::FArcShape* Arc = std::get_if<Core::FArcShape>(&Layer.Shape))
 			{
-				const double Radius = Unit * E.RadiusMeters * E.Scale[0] * std::hypot(E.Basis[0][0], E.Basis[0][1]);
+				Painter.save();
+				if (bPerspective)
+				{
+					Painter.setWorldTransform(ProjectPlane(Camera, E, Position, Scale), true);
+				}
+				const QPointF Origin = bPerspective ? QPointF() : Center;
+				const double Radius = bPerspective ? E.RadiusMeters :
+				    Unit * E.RadiusMeters * E.Scale[0] * std::hypot(E.Basis[0][0], E.Basis[0][1]);
 				if (Arc->Kind == Core::EArcKind::Ring)
 				{
 					Painter.setBrush(Qt::NoBrush);
-					Painter.setPen(QPen(Color, std::max(1., E.WidthMeters * Unit)));
+					Painter.setPen(QPen(Color, bPerspective ? E.WidthMeters : std::max(1., E.WidthMeters * Unit)));
 				}
 				else
 				{
-					QRadialGradient Glow(Center, Radius);
+					QRadialGradient Glow(Origin, Radius);
 					Glow.setColorAt(0, Color);
 					Color.setAlpha(0);
 					Glow.setColorAt(1, Color);
 					Painter.setPen(Qt::NoPen);
 					Painter.setBrush(Glow);
 				}
-				Painter.drawEllipse(Center, Radius, Radius);
+				Painter.drawEllipse(Origin, Radius, Radius);
+				Painter.restore();
 			}
 			else if (const Core::FPlaneShape* Plane = std::get_if<Core::FPlaneShape>(&Layer.Shape))
 			{
-				const double Size = Unit * E.Scale[0] * std::hypot(E.Basis[0][0], E.Basis[0][1]);
-				const FVector& Velocity = E.Birth.Velocity;
+				if (bPerspective && Plane->Facing == Core::EFacing::Fixed)
+				{
+					Painter.save();
+					Painter.setWorldTransform(ProjectPlane(Camera, E, Position, Scale), true);
+					Painter.fillRect(QRectF(-0.5, -0.5, 1., 1.), Color);
+					Painter.restore();
+					continue;
+				}
+				const double Size = Scale * E.Scale[0] * std::hypot(E.Basis[0][0], E.Basis[0][1], bPerspective ? E.Basis[0][2] : 0.);
+				if (bPerspective && Plane->Facing == Core::EFacing::Camera)
+				{
+					const double HeightPixels = Scale * E.Scale[1] * std::hypot(E.Basis[1][0], E.Basis[1][1], E.Basis[1][2]);
+					Painter.fillRect(QRectF(Center.x() - Size / 2, Center.y() - HeightPixels / 2, Size, HeightPixels), Color);
+					continue;
+				}
+				FVector Velocity = E.Birth.Velocity;
+				if (bPerspective)
+				{
+					Velocity = Camera.Rotate(WorldVector(E, Velocity));
+					Velocity[0] += Position[0] * Velocity[2] / Depth;
+					Velocity[1] += Position[1] * Velocity[2] / Depth;
+				}
 				const double Speed = std::hypot(Velocity[0], Velocity[1]);
 				const QPointF Axis = Speed > 0 ? QPointF(Velocity[0], -Velocity[1]) / Speed : QPointF(0, -1);
 				const QPointF Tail = Center - Axis * Size * Plane->Stretch;
@@ -150,6 +341,11 @@ namespace GEE::Editor
 				Painter.setPen(QPen(QBrush(Trail), std::max(1., Size * 0.46), Qt::SolidLine, Qt::RoundCap));
 				Painter.drawLine(Tail, Center);
 			}
+		}
+		if (bPerspective)
+		{
+			Painter.setClipping(false);
+			Camera.DrawAxes(Painter, QPointF(width() * 0.5 - 48, 50 - height() * 0.5));
 		}
 	}
 }

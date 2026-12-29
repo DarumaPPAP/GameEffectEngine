@@ -1,4 +1,7 @@
 #include <QAction>
+#include <QImage>
+#include <QMouseEvent>
+#include <QRadioButton>
 #include <QDialog>
 #include <QDialogButtonBox>
 #include <QTableWidget>
@@ -110,6 +113,14 @@ namespace GEE::Editor
 		});
 		New->trigger();
 		QApplication::processEvents();
+		QRadioButton* Perspective = Window.findChild<QRadioButton*>("Perspective");
+		QRadioButton* Front = Window.findChild<QRadioButton*>("Front");
+		QWidget* Canvas = Window.findChild<QWidget*>("Viewport");
+		QCheckBox* Grid = Window.findChild<QCheckBox*>("Grid");
+		if (!Perspective || !Perspective->isChecked() || !Front || !Canvas || !Grid)
+		{
+			return 31;
+		}
 		if (!bRejectedZero || Home->isVisible() || Rows->rowCount() || Seek->value() ||
 		    Count->isEnabled() || Halve->isEnabled() || !Save->isEnabled() ||
 		    !Window.grab().save(Directory + "/Empty.png"))
@@ -170,8 +181,9 @@ namespace GEE::Editor
 		{
 			return 27;
 		}
+		Front->click();
 		Recent->actions().first()->trigger();
-		if (Rows->rowCount() || !Window.windowTitle().contains("First Effect"))
+		if (!Perspective->isChecked() || Rows->rowCount() || !Window.windowTitle().contains("First Effect"))
 		{
 			return 28;
 		}
@@ -179,8 +191,9 @@ namespace GEE::Editor
 		{
 			return QFileInfo::exists(Directory + "/SolarBurst.gee.json") ? 29 : 0;
 		}
+		Front->click();
 		Sample->trigger();
-		if (Rows->rowCount() != 3 || !Count->isEnabled() || QSettings().value("RecentProjects").toStringList().size() != 1)
+		if (!Perspective->isChecked() || Rows->rowCount() != 3 || !Count->isEnabled() || QSettings().value("RecentProjects").toStringList().size() != 1)
 		{
 			return 30;
 		}
@@ -191,6 +204,39 @@ namespace GEE::Editor
 		{
 			return 4;
 		}
+		// グリッドを消して、視点操作で作品自体の投影が変わることを確認する。
+		Grid->click();
+		const QImage DefaultView = Canvas->grab().toImage();
+		const auto Mouse = [Canvas](QEvent::Type Type, QPointF Point, Qt::MouseButton Button, Qt::MouseButtons Buttons)
+		{
+			QMouseEvent Event(Type, Point, Canvas->mapToGlobal(Point), Button, Buttons, Qt::NoModifier);
+			QApplication::sendEvent(Canvas, &Event);
+		};
+		Mouse(QEvent::MouseButtonPress, {80, 90}, Qt::LeftButton, Qt::LeftButton);
+		Mouse(QEvent::MouseMove, {170, 125}, Qt::NoButton, Qt::LeftButton);
+		Mouse(QEvent::MouseButtonRelease, {170, 125}, Qt::LeftButton, Qt::NoButton);
+		const QImage Rotated = Canvas->grab().toImage();
+		const QString Unchanged = Window.windowTitle();
+		if (Rotated == DefaultView)
+		{
+			return 32;
+		}
+		Front->click();
+		if (!Front->isChecked() || Canvas->grab().toImage() == Rotated)
+		{
+			return 33;
+		}
+		Perspective->click();
+		if (Canvas->grab().toImage() != Rotated)
+		{
+			return 34;
+		}
+		Mouse(QEvent::MouseButtonDblClick, {80, 90}, Qt::LeftButton, Qt::LeftButton);
+		if (Canvas->grab().toImage() != DefaultView || Seek->value() != 4700 || Window.windowTitle() != Unchanged)
+		{
+			return 35;
+		}
+		Grid->click();
 		QLineEdit* Name = Window.findChild<QLineEdit*>("LayerName");
 		QLineEdit* Search = Window.findChild<QLineEdit*>("PresetSearch");
 		QPushButton* Compare = Window.findChild<QPushButton*>("Compare");
@@ -230,7 +276,7 @@ namespace GEE::Editor
 		const QString Title = Window.windowTitle();
 		English->trigger();
 		QApplication::processEvents();
-		if (!Accept->isEnabled() || Accept->text() != "Apply" || Seek->value() != 5000 ||
+		if (!Perspective->isChecked() || !Accept->isEnabled() || Accept->text() != "Apply" || Seek->value() != 5000 ||
 		    Count->value() != 24 || Name->text() != LayerName || Window.windowTitle() != Title ||
 		    !Window.grab().save(QApplication::applicationDirPath() + "/English.png"))
 		{

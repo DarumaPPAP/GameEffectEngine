@@ -11,6 +11,7 @@
 #include <QScreen>
 #include <QStyle>
 #include <QToolButton>
+#include <QRadioButton>
 #include <QVariant>
 #include <QScrollBar>
 #include <optional>
@@ -303,7 +304,16 @@ namespace GEE::Editor
 				});
 				Footer->addWidget(Zoom);
 				Footer->addStretch();
-				Footer->addWidget(BindText(new QLabel, "Front"));
+				Perspective->setObjectName("Perspective");
+				Perspective->setChecked(true);
+				Canvas->setObjectName("Viewport");
+				Grid->setObjectName("Grid");
+				Footer->addWidget(BindText(Perspective, "Perspective"));
+				QRadioButton* Front = BindText(new QRadioButton, "Front");
+				Front->setObjectName("Front");
+				Footer->addWidget(Front);
+				BindText(Perspective, "OrbitHint", "toolTip");
+				connect(Perspective, &QRadioButton::toggled, Canvas, &FComposition::SetPerspective);
 				Footer->addWidget(BindText(new QLabel, "Preview"));
 				Layout->addLayout(Footer);
 				Canvas->setMinimumSize(320, 200);
@@ -1046,6 +1056,8 @@ namespace GEE::Editor
 			{
 				Session = std::make_unique<FEditSession>(std::move(Loaded));
 				bNeedsPath = bRequireSaveAs;
+				Perspective->setChecked(true);
+				Canvas->ResetCamera();
 				Request.clear();
 				bOriginal = false;
 				if (Pages->currentIndex() == 0)
@@ -1141,6 +1153,7 @@ namespace GEE::Editor
 			QMenu* View = nullptr;
 			QAction* Play = nullptr;
 			FComposition* Canvas = new FComposition;
+			QRadioButton* Perspective = new QRadioButton;
 			QLabel* Title = new QLabel;
 			QLabel* Info = new QLabel;
 			QLineEdit* Name = new QLineEdit;
@@ -1241,6 +1254,10 @@ int main(int Count, char** Arguments)
 		QScrollBar:vertical { background: #202126; width: 12px; }
 		QScrollBar::handle:vertical { background: #51545c; min-height: 14px; border-radius: 4px; }
 		QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical { height: 0; }
+		QRadioButton { spacing: 5px; }
+		QRadioButton:checked { color: #80c6ff; }
+		QRadioButton::indicator { width: 9px; height: 9px; border-radius: 5px; border: 1px solid #737884; background: #181a20; }
+		QRadioButton::indicator:checked { background: #63b6ff; border-color: #b1ddff; }
 		QCheckBox::indicator:checked { background: #4598e5; border: 2px solid #aad9ff; }
 		QCheckBox::indicator:unchecked { background: #191a1e; border: 1px solid #61646c; }
 	)");

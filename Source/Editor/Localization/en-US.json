@@ -18,7 +18,7 @@
   "Next": "Next frame",
   "Grid": "Grid",
   "Standard": "Standard",
-  "Front": "Front  2D",
+  "Front": "2D Front",
   "Preview": "CPU Preview",
   "Composition": "Composition",
   "Project": "Project",
@@ -88,5 +88,7 @@
   "PositiveInteger": "Enter an integer from 1 to 4294967295.",
   "InvalidSeed": "Enter an integer from 0 to 4294967295.",
   "NoSelection": "No layer selected",
-  "Idle": "Idle"
+  "Idle": "Idle",
+  "Perspective": "3D",
+  "OrbitHint": "Drag to orbit. Double-click to reset the camera angle."
 }

@@ -18,7 +18,7 @@
   "Next": "次のコマ",
   "Grid": "グリッド",
   "Standard": "標準",
-  "Front": "正面  2D",
+  "Front": "2D 正面",
   "Preview": "CPU プレビュー",
   "Composition": "コンポジション",
   "Project": "プロジェクト",
@@ -88,5 +88,7 @@
   "PositiveInteger": "1～4294967295の整数を入力してください。",
   "InvalidSeed": "0～4294967295の整数を入力してください。",
   "NoSelection": "レイヤー未選択",
-  "Idle": "待機中"
+  "Idle": "待機中",
+  "Perspective": "3D",
+  "OrbitHint": "左ドラッグで視点を回転。ダブルクリックで初期角度に戻す。"
 }
