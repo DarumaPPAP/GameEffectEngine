@@ -20,7 +20,6 @@ jobs:
       - name: Install Qt Base 6.12.1
         shell: pwsh
         run: |
-        run: |
           $url = 'https://download.qt.io/online/qtsdkrepository/windows_x86/desktop/qt6_6121/qt6_6121_msvc2022_64/qt.qt6.6121.win64_msvc2022_64/6.12.1-0-202611180427qtbase-Windows-Windows_11_24H2-MSVC2022-Windows-Windows_11_24H2-X86_64.7z'
           curl.exe --fail --location --retry 3 -o qt.7z $url
           if ((Get-FileHash qt.7z).Hash -ne '7e96dac9569f350c4e328be9f4a53ed18175ebfeec3e997cdd16832582ceb71e') { throw "Qt checksum mismatch" }
@@ -60,7 +59,7 @@ jobs:
         with:
           name: GameEffectEngineEditor-Windows-x64
           path: |
-            build/bin/x64/Release/gee_editor/*
+            build/bin/x64/Release/gee_editor/**
             !build/bin/x64/Release/gee_editor/*.pdb
             !build/bin/x64/Release/gee_editor/*.ilk
           if-no-files-found: error
