@@ -1,0 +1,58 @@
+<Project DefaultTargets="Build" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <ItemGroup Label="ProjectConfigurations">
+    <ProjectConfiguration Include="Release|x64">
+      <Configuration>Release</Configuration>
+      <Platform>x64</Platform>
+    </ProjectConfiguration>
+  </ItemGroup>
+  <PropertyGroup Label="Globals">
+    <ProjectGuid>{7BE574DD-0E37-4013-BE5B-93CF79CEBC53}</ProjectGuid>
+    <WindowsTargetPlatformVersion>10.0</WindowsTargetPlatformVersion>
+  </PropertyGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.Default.props" />
+  <PropertyGroup Label="Configuration">
+    <ConfigurationType>Application</ConfigurationType>
+    <PlatformToolset>v145</PlatformToolset>
+    <UseDebugLibraries>false</UseDebugLibraries>
+  </PropertyGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.props" />
+  <PropertyGroup>
+    <RootDirGee>$(MSBuildProjectDirectory)\..\..\</RootDirGee>
+    <OutDir>$(RootDirGee)build\rendering\</OutDir>
+    <IntDir>$(RootDirGee)build\obj\rendering\</IntDir>
+  </PropertyGroup>
+  <ItemDefinitionGroup>
+    <ClCompile>
+      <LanguageStandard>stdcpp23</LanguageStandard>
+      <AdditionalOptions>/utf-8 /Zc:__cplusplus %(AdditionalOptions)</AdditionalOptions>
+      <PreprocessorDefinitions>PLATFORM_WIN32=1;DILIGENT_D3D11_SHARED=1;DILIGENT_D3D12_SHARED=1;DILIGENT_VK_SHARED=1;NOMINMAX;WIN32_LEAN_AND_MEAN;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <AdditionalIncludeDirectories>$(RootDirGee)Source\Core\Public;$(RootDirGee)Source\Simulation\Public;$(RootDirGee)validation\editor-stack\deps\DiligentCore;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <RuntimeLibrary>MultiThreadedDLL</RuntimeLibrary>
+      <ExceptionHandling>Sync</ExceptionHandling>
+      <Optimization>MaxSpeed</Optimization>
+    </ClCompile>
+    <Link>
+      <SubSystem>Console</SubSystem>
+      <AdditionalDependencies>user32.lib;%(AdditionalDependencies)</AdditionalDependencies>
+    </Link>
+  </ItemDefinitionGroup>
+  <ItemGroup>
+    <ClCompile Include="Rendering.cpp" />
+    <ClCompile Include="Probe.cpp" />
+    <ClInclude Include="Probe.h" />
+    <None Include="Burst.hlsl" />
+    <ProjectReference Include="..\..\Source\Simulation\gee_simulation.vcxproj">
+      <Project>{C8E8AC21-1D81-4308-85C5-E73AE5FA7005}</Project>
+    </ProjectReference>
+    <ProjectReference Include="..\..\Source\Core\gee_core.vcxproj">
+      <Project>{C8E8AC21-1D81-4308-85C5-E73AE5FA7000}</Project>
+    </ProjectReference>
+  </ItemGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
+  <Target Name="Stage" AfterTargets="Build">
+    <ItemGroup>
+      <Backend Include="$(RootDirGee)build\engines\GraphicsEngine*_64r.dll" />
+    </ItemGroup>
+    <Copy SourceFiles="Burst.hlsl;@(Backend)" DestinationFolder="$(OutDir)" />
+  </Target>
+</Project>

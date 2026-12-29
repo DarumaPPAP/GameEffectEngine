@@ -32,6 +32,10 @@
 
 M1a の作品入出力に、[M1b の共通編集](design/architecture/editor-application.md#m1b)と [M1c の時刻評価](design/effects/simulation.md#m1c) を接続した。画面なしでの [回帰・統合試験](development/verification.md) と [CPU 基準測定](development/m1-baseline.md) が対象。実際の AI 接続、GUI、描画、帯は各後続段階で検証する。
 
+### M2 の実装状況
+
+[描画単体試験](../validation/rendering/README.md)で3 APIの固定入力、Compute と間接描画、提示前の色、リサイズを確認する。ソフトウェア描画の CI と実機記録を分ける。実機判定と M3 の Editor 接続は未完了。
+
 ## 判定と見直し
 
 各段階で対象コミット、実行環境、入力、期待値、実際の結果、ログまたはキャプチャ、未達項目を残す。自動試験の成功と実機操作の結果を別に記録する。性能目標と既定APIはM3の基準計測とM6〜M7の高負荷作例から提案し、M8前に判断する。未検証を合格に繰り上げない。
