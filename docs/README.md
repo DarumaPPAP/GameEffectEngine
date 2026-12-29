@@ -15,7 +15,7 @@
 
 [仕様の点検記録](audit.md) · [開発ロードマップ](roadmap.md)
 
-1. [パネルごとの操作と確定規則](spec/editor-ui/operations.md)
+1. [パネルごとの操作と確定規則](spec/editor-ui/operations.md)、[日本語・英語の表示条件](spec/editor-ui/localization.md)と[翻訳リソースの設計案](design/editor-ui/localization.md)
 2. [JSON作品と素材の保存](design/effect-data/format.md)
 3. [AI操作APIとMCP接続](design/ai-editing/api.md)
 4. [シミュレーション](design/effects/simulation.md)と[描画手順](design/gui-rendering/frame.md)

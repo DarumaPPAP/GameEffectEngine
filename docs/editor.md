@@ -43,6 +43,8 @@ After Effectsに寄せた[標準画面](design/editor-ui/workspace.md)を共通�
 
 Windows上で、ゲームエンジンのSDKやプロジェクトを用意せずに上記の操作と[8つの作例別の条件](spec/effects/scope.md)を満たすこと。AI未接続でも手動編集、プレビュー、保存と再編集が成立すること。AI接続時には、新規生成と選択範囲の修正を個別に確認する。
 
+日本語と英語で[表示言語の受け入れ条件](spec/editor-ui/localization.md)を確認する。言語を切り替えても作品や履歴を変更しない。
+
 [GUIを交換できる条件](spec/architecture/independence.md)と[描画API別の確認表](spec/gui-rendering/preview.md)も満たすこと。独自GUIへの全面移行やゲームエンジンへの組み込みは初版の完成条件に含めない。
 
 保存後の再現性は[作品データの仕様](spec/effect-data/document.md)、AIの競合と履歴は[生成・部分編集の仕様](spec/ai-editing/proposals.md)で判定する。Webモックアップでの操作確認とWindows版の合否は別々に記録する。
@@ -54,6 +56,7 @@ Windows上で、ゲームエンジンのSDKやプロジェクトを用意せず�
 | 項目 | 初版の方針 | 試作で判断すること |
 | --- | --- | --- |
 | GUI | 既存ライブラリを使い、独自UIへ段階的に移行できるようにする | Qt 6 WidgetsとDear ImGuiの比較、独自部品との共存 |
+| 表示言語 | 日本語と英語を切り替え、翻訳資産を独自UIでも利用できるようにする | [翻訳方式と配布手順の比較](design/editor-ui/localization.md) |
 | 編集 | GUIなしで動く[共通の編集処理](design/architecture/editor-application.md)を手動操作とAIが使う | 1レイヤーの編集・保存・再読込、GUIを取り外した試験 |
 | プレビュー | WindowsでDirect3D 11、Direct3D 12、Vulkanのすべてに対応する | RHIの実装、既定API、選択の反映時期、各APIでの表示差 |
 
