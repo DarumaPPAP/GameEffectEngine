@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <array>
 #include <ranges>
+#include <string_view>
 #include <utility>
 
 namespace GEE::Editing
@@ -134,7 +135,20 @@ namespace GEE::Editing
 		}
 		for (const FTrackChange& Track : Changes.Tracks)
 		{
-			if (Private::IsLocked(Locks, Track.Target, Track.After.PropertyId))
+			// 初回キーの取り消しでは基準値の全成分が消える。別軸の保護も先に確認する。
+			const std::string_view Property = Track.After.PropertyId;
+			if (bUndo && Track.bCreatedBase)
+			{
+				const std::string_view Prefix = Property.substr(0, Property.rfind('.') + 1);
+				for (const FLock& Lock : Locks)
+				{
+					if (Lock.Target == Track.Target && Lock.Property.starts_with(Prefix))
+					{
+						return Locked(Track.Target);
+					}
+				}
+			}
+			if (Private::IsLocked(Locks, Track.Target, Property))
 			{
 				return Locked(Track.Target);
 			}
@@ -151,7 +165,8 @@ namespace GEE::Editing
 			return Locked(Changes.Order->After.Target);
 		}
 		Replay(Document, Changes, bUndo);
-		FEditResult Result = ValidateDocument(Document);
+		// 読み込んだ旧作品を修復した場合も、Undo では元の保存値まで戻せる。
+		FEditResult Result = ValidateDocument(Document, bUndo ? ETimePrecision::Stored : ETimePrecision::Evaluation);
 		if (bTrial || !Result)
 		{
 			Replay(Document, Changes, !bUndo);

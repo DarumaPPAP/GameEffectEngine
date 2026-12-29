@@ -9,7 +9,9 @@
 #include <iomanip>
 #include <limits>
 #include <numbers>
+#include <string>
 #include <utility>
+#include <vector>
 
 namespace GEE::Tests
 {
@@ -140,6 +142,57 @@ namespace GEE::Tests
 			Check(At(Loaded, 0.3) == After && At(Loaded, 0.66) == At(Session.Document(), 0.66) &&
 			          IsNear(At(Loaded, 0.66).at(0).Opacity, 0.5) && Count(At(Loaded, 0.70)) == 0,
 			      "Integration.SaveReload");
+		}
+
+		void TestEditTiming(FEffectDocument Hit)
+		{
+			const FLayerId Sparks{"sparks"};
+			FEditSession Session({Hit, {}});
+			// 作例のキー列と辞書、編集単位、評価先の対応を一連の操作で確かめる。
+			for (const FEffectLayer& Layer : Hit.Layers)
+			{
+				Session.Select({Layer.LayerId}).value();
+				const std::vector<FProperty> Items = Properties(Layer, Session.Scope());
+				for (const FEffectTrack& Track : Layer.Tracks)
+				{
+					const auto Found = std::ranges::find(Items, Track.PropertyId, &FProperty::Id);
+					Check(Found != Items.end() && Found->bEditable && Found->bKeyed,
+					      "Integration.Dictionary." + Track.PropertyId);
+				}
+			}
+			Session.Select({Sparks}).value();
+			const FPutKey Offset{Sparks, "motion.offset.x", "m", ETimeAxis::LifeRatio,
+			                     {{"offset"}, 0.5, 2., EInterpolationMode::Linear}};
+			FEditSession Keyed({Hit, {}});
+			Keyed.Select({Sparks}).value();
+			Check(Keyed.Edit(std::array<FCommand, 1>{Offset}) &&
+			          IsNear(At(Keyed.Document(), 0.30).front().Position[0], 0.04),
+			      "Integration.MotionOffsetBinding");
+			const std::array<FCommand, 2> Invalid{
+			    FSet{Sparks, "emit.count", "count", 12u}, FSet{Sparks, "emit.life.min", "s", 1e-10}};
+			const std::string Request = Session.BeginRequest(EMode::Edit).value();
+			Check(!Session.Propose(Request, Invalid) && !Session.Accept(Request) &&
+			          Session.Document() == Hit && !Session.UndoCount() && !Session.Revision(),
+			      "Integration.InvalidLifeProposal");
+			Session.BeginDrag().value();
+			Check(!Session.UpdateDrag(Invalid) && Session.Document() == Hit, "Integration.InvalidLifeDrag");
+			Session.CancelDrag();
+			const FPutKey Near{Sparks, "surface.opacity", "ratio", ETimeAxis::LifeRatio,
+			                   {{"near"}, 0.8000000001, 0.3, EInterpolationMode::Linear}};
+			Check(!Session.Edit(std::array<FCommand, 1>{Near}) && Session.Document() == Hit &&
+			          !Session.UndoCount() && !Session.Revision(), "Integration.RoundedKeyEdit");
+			Check(!Session.Edit(std::array<FCommand, 1>{FSet{Sparks, "period", "s", 1e-10}}) &&
+			          !Session.Edit(std::array<FCommand, 1>{FSet{Sparks, "end", "s", 0.3000000001}}) &&
+			          Session.Document() == Hit, "Integration.RoundedInterval");
+
+			// 保存形式の精度を保ち、修復後に元の入力まで戻せることを確認する。
+			Hit.Layers.front().PeriodSeconds = 1e-10;
+			FEditSession Legacy({Hit, {}});
+			Legacy.Select({Sparks}).value();
+			Check(ValidateDocument(Hit) && !FSimulation::Compile(Hit) &&
+			          Legacy.Edit(std::array<FCommand, 1>{FSet{Sparks, "period", "s", 0.1}}) &&
+			          FSimulation::Compile(Legacy.Document()) && Legacy.Undo() && Legacy.Document() == Hit &&
+			          Legacy.Redo() && FSimulation::Compile(Legacy.Document()), "Integration.LegacyPrecision");
 		}
 
 		void TestEmission(FEffectDocument Hit)
@@ -385,6 +438,7 @@ namespace GEE::Tests
 		}
 		TestHit(Hit, bReference ? &Reference : nullptr);
 		TestIntegration(Root);
+		TestEditTiming(Hit);
 		TestEmission(Hit);
 		TestCurves(Hit);
 		TestMotion(Hit);

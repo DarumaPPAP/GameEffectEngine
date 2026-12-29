@@ -290,6 +290,24 @@ namespace GEE::Tests
 			Check(Session.Document() == Hit.Document, "Edit.KeyUndo");
 		}
 
+		void TestBaseLock(const FLoadedDocument& Hit, const std::string& Prefix, const std::string& Unit)
+		{
+			FEditSession Session(Hit);
+			Session.Select({Sparks}).value();
+			const FPutKey Put{Sparks, Prefix + "x", Unit, ETimeAxis::LifeRatio,
+			                  {{"new"}, 0.5, 2., EInterpolationMode::Linear}};
+			Session.Edit(std::array<FCommand, 1>{Put}).value();
+			const FEffectDocument Before = Session.Document();
+			const FLock Lock{Sparks, Prefix + "y"};
+			Session.SetLock(Lock, true).value();
+			Check(!Session.Undo() && Session.Document() == Before && Session.UndoCount() == 1 &&
+			          Session.Revision() == 1 && Session.IsDirty() && Session.Scope().Locks.size() == 1 &&
+			          Session.Scope().Locks.front() == Lock, Prefix + "LockedUndo");
+			Session.SetLock(Lock, false).value();
+			Check(Session.Undo() && Session.Document() == Hit.Document && !Session.IsDirty() &&
+			          Session.Redo() && Session.Document() == Before, Prefix + "UnlockedRedo");
+		}
+
 		void TestAssignment(const std::filesystem::path& Root, FEffectDocument Hit)
 		{
 			const std::filesystem::path Folder = Root / "assign";
@@ -326,6 +344,9 @@ namespace GEE::Tests
 		TestProposal(LoadDocument(File).value());
 		TestLayers(Hit);
 		TestKeys(Hit);
+		TestBaseLock(Hit, "motion.offset.", "m");
+		TestBaseLock(Hit, "motion.rotation.", "deg");
+		TestBaseLock(Hit, "motion.scale.", "ratio");
 		TestAssignment(Root, Hit.Document);
 	}
 }

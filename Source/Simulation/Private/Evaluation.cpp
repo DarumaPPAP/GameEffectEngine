@@ -6,16 +6,6 @@
 
 namespace GEE::Simulation::Private
 {
-	std::int64_t Ticks(double Seconds)
-	{
-		const double Rounded = std::round(Seconds * TicksPerSecond);
-		if (!(Seconds >= 0 && Rounded < 0x1p63))
-		{
-			return -1;
-		}
-		return static_cast<std::int64_t>(Rounded);
-	}
-
 	std::uint32_t Append(std::uint32_t Hash, std::string_view Text)
 	{
 		for (const char Byte : Text)
@@ -29,7 +19,7 @@ namespace GEE::Simulation::Private
 	std::uint32_t AppendNumber(std::uint32_t Hash, std::int64_t Value)
 	{
 		char Buffer[24];
-		const std::to_chars_result Result = std::to_chars(std::begin(Buffer), std::end(Buffer), Value);
+		const std::to_chars_result Result = std::to_chars(std::begin(Buffer), std::end(Buffer) - 1, Value);
 		*Result.ptr = '/';
 		return Append(Hash, std::string_view(Buffer, Result.ptr + 1));
 	}

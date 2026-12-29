@@ -277,7 +277,7 @@ namespace GEE::Core
 			return true;
 		}
 
-		bool HasValidTracks(const FEffectLayer& Layer, double DurationSeconds)
+		bool HasValidTracks(const FEffectLayer& Layer, double DurationSeconds, ETimePrecision Precision)
 		{
 			std::unordered_set<std::string> Properties;
 			FOrderedKeys Starts;
@@ -317,10 +317,12 @@ namespace GEE::Core
 				std::unordered_set<double> Times;
 				for (const FEffectKey& Key : Track.Keys)
 				{
-					if (!Private::IsValidId(Key.KeyId.Value) || !Ids.insert(Key.KeyId.Value).second ||
+					const double Time = Precision == ETimePrecision::Evaluation
+					                        ? static_cast<double>(Ticks(Key.Time)) : Key.Time;
+					if (Time < 0 || !Private::IsValidId(Key.KeyId.Value) || !Ids.insert(Key.KeyId.Value).second ||
 					    !IsNonNegative(Key.Time) ||
 					    Key.Time > (Track.TimeAxis == ETimeAxis::Seconds ? DurationSeconds : 1.0) ||
-					    !Times.insert(Key.Time).second || !IsAllowed(Key.Value) ||
+					    !Times.insert(Time).second || !IsAllowed(Key.Value) ||
 					    (Key.Interpolation == EInterpolationMode::Bezier) != Key.Handles.has_value())
 					{
 						return false;
@@ -355,7 +357,8 @@ namespace GEE::Core
 		}
 	}
 
-	std::expected<void, FValidationError> ValidateDocument(const FEffectDocument& Document)
+	std::expected<void, FValidationError> ValidateDocument(const FEffectDocument& Document,
+	                                                       ETimePrecision Precision)
 	{
 		if (Document.FormatVersion != 1)
 		{
@@ -365,6 +368,10 @@ namespace GEE::Core
 		    !Document.Resolution[1])
 		{
 			return std::unexpected(FValidationError{"/", "再生時間・フレームレート・解像度は正の値が必要です"});
+		}
+		if (Precision == ETimePrecision::Evaluation && Ticks(Document.DurationSeconds) <= 0)
+		{
+			return std::unexpected(FValidationError{"/duration", "作品時間をナノ秒で表せません"});
 		}
 		std::expected<void, FValidationError> References = Private::ResolveReferences(Document);
 		if (!References)
@@ -406,6 +413,25 @@ namespace GEE::Core
 			{
 				return Failure("/emit");
 			}
+			if (Precision == ETimePrecision::Evaluation)
+			{
+				if (Ticks(Layer.EndTimeSeconds) <= Ticks(Layer.StartTimeSeconds) ||
+				    (Layer.PeriodSeconds && Ticks(*Layer.PeriodSeconds) <= 0))
+				{
+					return Failure("/start", "発生区間または周期をナノ秒で区別できません");
+				}
+				const FBurstEmission* Burst = std::get_if<FBurstEmission>(&Layer.Emission);
+				const FRateEmission* Rate = std::get_if<FRateEmission>(&Layer.Emission);
+				if (Burst || Rate)
+				{
+					const std::array<double, 2>& Life = Burst ? Burst->LifeSeconds : Rate->LifeSeconds;
+					if (Ticks(Life[0]) <= 0 || Ticks(Life[1]) <= 0 ||
+					    (Rate && Rate->ParticlesPerSecond > TicksPerSecond))
+					{
+						return Failure("/emit", "寿命または発生間隔が表現範囲外です");
+					}
+				}
+			}
 			if (!IsValidMotion(Layer.Motion))
 			{
 				return Failure("/motion");
@@ -418,7 +444,7 @@ namespace GEE::Core
 			{
 				return Failure("/surface");
 			}
-			if (!HasValidTracks(Layer, Document.DurationSeconds))
+			if (!HasValidTracks(Layer, Document.DurationSeconds, Precision))
 			{
 				return Failure("/tracks");
 			}

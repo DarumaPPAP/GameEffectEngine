@@ -9,6 +9,7 @@ GUIとRHIの試作候補、選定条件、3つの描画APIで共通化する処�
 ## 文書一覧
 
 - [プレビューの描画手順と合成規則案](frame.md)
+- [M2 の Compute と間接描画](frame.md#m2-の-compute-と間接描画)
 - [GUIと描画技術の選定案](evaluation.md)
 - [3つの描画APIとプレビューの接続](backends.md)
 - [Windows技術検証の手順と採用判断](../../../validation/editor-stack/README.md)

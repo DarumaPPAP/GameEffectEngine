@@ -4,8 +4,6 @@
 
 namespace GEE::Simulation::Private
 {
-	constexpr double TicksPerSecond = 1e9;
-	std::int64_t Ticks(double Seconds);
 	std::uint32_t Append(std::uint32_t Hash, std::string_view Text);
 	std::uint32_t AppendNumber(std::uint32_t Hash, std::int64_t Value);
 	double Random(std::uint32_t Hash, std::string_view Purpose);

@@ -48,17 +48,13 @@ namespace GEE::Simulation
 	std::expected<FSimulation, FValidationError> FSimulation::Compile(const FEffectDocument& Document)
 	try
 	{
-		const std::expected<void, FValidationError> Valid = ValidateDocument(Document);
+		const std::expected<void, FValidationError> Valid = ValidateDocument(Document, ETimePrecision::Evaluation);
 		if (!Valid)
 		{
 			return std::unexpected(Valid.error());
 		}
 		FSimulation Result;
 		Result.Duration = Ticks(Document.DurationSeconds);
-		if (Result.Duration <= 0)
-		{
-			return std::unexpected(FValidationError{"/duration", "作品時間をナノ秒で表せません"});
-		}
 		std::unordered_map<std::string_view, std::size_t> Indices;
 		for (std::size_t Index = 0; Index < Document.Layers.size(); ++Index)
 		{
@@ -86,32 +82,17 @@ namespace GEE::Simulation
 			Source.Start = Ticks(Layer.StartTimeSeconds);
 			Source.End = Ticks(Layer.EndTimeSeconds);
 			Source.Period = Layer.PeriodSeconds ? Ticks(*Layer.PeriodSeconds) : Source.End - Source.Start;
-			if (Source.Start < 0 || Source.End <= Source.Start || Source.Period <= 0)
-			{
-				return Reject("発生区間または周期をナノ秒で区別できません");
-			}
 			Source.Hash = Append(Append(Seed, Layer.LayerId.Value), "/");
 			Source.bVisible = Layer.bIsVisible;
 			Source.Emission = Layer.Emission;
 			Source.MaxLife = Source.Period;
-			const auto SetLife = [&](const std::array<double, 2>& Life)
-			{
-				Source.MaxLife = Ticks(Life[1]);
-				return Ticks(Life[0]) > 0 && Source.MaxLife > 0;
-			};
 			if (const FBurstEmission* Burst = std::get_if<FBurstEmission>(&Layer.Emission))
 			{
-				if (!SetLife(Burst->LifeSeconds))
-				{
-					return Reject("寿命をナノ秒で表せません");
-				}
+				Source.MaxLife = Ticks(Burst->LifeSeconds[1]);
 			}
 			if (const FRateEmission* Rate = std::get_if<FRateEmission>(&Layer.Emission))
 			{
-				if (!SetLife(Rate->LifeSeconds) || Rate->ParticlesPerSecond > TicksPerSecond)
-				{
-					return Reject("寿命または発生間隔が表現範囲外です");
-				}
+				Source.MaxLife = Ticks(Rate->LifeSeconds[1]);
 			}
 			Source.Transform = Layer.Transform;
 			Source.Motion = Layer.Motion;
@@ -184,16 +165,14 @@ namespace GEE::Simulation
 					Curve.Keys.push_back({{}, Key.Time, Key.Value, Key.Interpolation, Key.Handles});
 				}
 				std::ranges::sort(Curve.Keys, {}, &FEffectKey::Time);
-				std::int64_t Previous = -1;
 				for (FEffectKey& Key : Curve.Keys)
 				{
 					const std::int64_t Tick = Ticks(Key.Time);
-					if (Tick <= Previous || Key.Interpolation > EInterpolationMode::Bezier ||
+					if (Key.Interpolation > EInterpolationMode::Bezier ||
 					    Key.Interpolation < EInterpolationMode::Hold)
 					{
-						return Reject("同一時刻のキーまたは未対応の補間です");
+						return Reject("未対応の補間です");
 					}
-					Previous = Tick;
 					if (Curve.Axis == ETimeAxis::Seconds)
 					{
 						Key.Time = static_cast<double>(Tick);

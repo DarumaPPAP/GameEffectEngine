@@ -142,7 +142,8 @@ namespace GEE::Simulation
 					if (!bSingle)
 					{
 						const std::array<double, 2>& Range = Burst ? Burst->LifeSeconds : Rate->LifeSeconds;
-						Life = Ticks(std::lerp(Range[0], Range[1], Random(Hash, "life/0")));
+						Life = Range[0] == Range[1] ? Source.MaxLife
+						                            : Ticks(std::lerp(Range[0], Range[1], Random(Hash, "life/0")));
 					}
 					if (Age >= Life)
 					{

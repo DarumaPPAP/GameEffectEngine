@@ -138,9 +138,9 @@ namespace GEE::Editing
 			}
 		}
 
-		static std::vector<FProperty> Collect(const FEffectLayer& Layer, std::string_view Filter, FScope Scope)
+		template <typename TOutput>
+		static void Collect(const FEffectLayer& Layer, std::string_view Filter, FScope Scope, TOutput Output)
 		{
-			std::vector<FProperty> Result;
 			const bool bSelected = std::ranges::contains(Scope.Selection, Layer.LayerId);
 			VisitProperties(
 			    Layer,
@@ -178,9 +178,8 @@ namespace GEE::Editing
 				                                                                    : EValueType::String;
 				    Item.bEditable = bSelected && !IsLocked(Scope.Locks, Layer.LayerId, Id);
 				    Item.bKeyed = std::ranges::contains(Layer.Tracks, Id, &FEffectTrack::PropertyId);
-				    Result.push_back(std::move(Item));
+				    Output(std::move(Item));
 			    });
-			return Result;
 		}
 
 		std::optional<FProperty> FindProperty(const FEffectLayer& Layer, std::string_view Id)
@@ -189,12 +188,12 @@ namespace GEE::Editing
 			{
 				return {};
 			}
-			std::vector<FProperty> Found = Collect(Layer, Id, {});
-			if (Found.empty())
+			std::optional<FProperty> Found;
+			Collect(Layer, Id, {}, [&](FProperty Item)
 			{
-				return {};
-			}
-			return std::move(Found.front());
+				Found = std::move(Item);
+			});
+			return Found;
 		}
 
 		void Assign(FEffectLayer& Layer, std::string_view Id, const FValue& Value)
@@ -232,6 +231,11 @@ namespace GEE::Editing
 
 	std::vector<FProperty> Properties(const Core::FEffectLayer& Layer, FScope Scope)
 	{
-		return Private::Collect(Layer, {}, Scope);
+		std::vector<FProperty> Result;
+		Private::Collect(Layer, {}, Scope, [&](FProperty Item)
+		{
+			Result.push_back(std::move(Item));
+		});
+		return Result;
 	}
 }
