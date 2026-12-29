@@ -66,6 +66,9 @@ namespace GEE::Persistence
 	/** 一時領域に作品を復元する。欠損素材は参照を維持して返す。 */
 	[[nodiscard]] std::expected<FLoadedDocument, FDocumentError> LoadDocument(
 	    const std::filesystem::path& FilePath);
+	/** 読込済み作品の素材を再検査する。保存や参照の書き換えは行わない。 */
+	[[nodiscard]] std::expected<std::vector<FMissingAsset>, FDocumentError> InspectAssets(
+	    const FLoadedDocument& Loaded);
 	/**
 	 * 比較元には直近の読込・保存結果を変更せずに渡す。省略時は新規保存に限る。
 	 * 欠損を許すのは比較元に登録済みの素材だけ。Conflict では置換を実行しない。

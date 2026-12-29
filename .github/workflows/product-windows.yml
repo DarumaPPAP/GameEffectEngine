@@ -7,6 +7,7 @@ on:
       - "Source/**"
       - "Tests/**"
       - "ThirdParty/**"
+      - "docs/design/ai-editing/halve.json"
       - "docs/design/effect-data/**"
       - ".github/workflows/product-windows.yml"
   workflow_dispatch:
@@ -37,7 +38,7 @@ jobs:
           if ($LASTEXITCODE) { Get-Content product.log -Tail 120; throw 'Build failed' }
           $commands = (Select-String -Path product.log -Pattern 'CL\.exe /c ').Line
           $commands
-          foreach ($project in 'gee_core','gee_persistence','gee_tests') {
+          foreach ($project in 'gee_core','gee_persistence','gee_editing','gee_application','gee_tests') {
             $cpp = $commands | Where-Object { $_.Contains($project) -and $_.Contains('/TP') }
             if (!$cpp) { throw "Missing C++ command for $project" }
             foreach ($line in $cpp) {

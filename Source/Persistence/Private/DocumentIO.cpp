@@ -70,6 +70,12 @@ namespace GEE::Persistence
 		return FLoadedDocument{std::move(*Document), {std::move(Snapshot), std::move(*Missing)}};
 	}
 
+	std::expected<std::vector<FMissingAsset>, FDocumentError> InspectAssets(const FLoadedDocument& Loaded)
+	{
+		const FFileSnapshot& Snapshot = Loaded.File.Snapshot;
+		return Private::CheckAssets(Loaded.Document, Snapshot.Path.parent_path(), Snapshot.AssetPaths);
+	}
+
 	std::expected<FSaveResult, FDocumentError> SaveDocument(const Core::FEffectDocument& Document,
 	                                                        const std::filesystem::path& FilePath,
 	                                                        const FFileSnapshot* Expected)
