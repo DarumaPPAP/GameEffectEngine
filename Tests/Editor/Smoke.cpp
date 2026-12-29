@@ -1,7 +1,7 @@
 #include <QAction>
 #include <QSettings>
 #include <QLineEdit>
-#include <QLabel>
+#include <QInputMethodEvent>
 #include <QApplication>
 #include <QCheckBox>
 #include <QDoubleSpinBox>
@@ -44,8 +44,25 @@ namespace GEE::Editor
 		{
 			return 4;
 		}
+		QLineEdit* Name = Window.findChild<QLineEdit*>("LayerName");
+		QLineEdit* Search = Window.findChild<QLineEdit*>("PresetSearch");
+		QPushButton* Compare = Window.findChild<QPushButton*>("Compare");
+		if (!Name || !Search || !Compare)
+		{
+			return 14;
+		}
+		const QString LayerName = Name->text();
 		Lock->click();
+		QInputMethodEvent Preedit("ひ", {});
+		QApplication::sendEvent(Search, &Preedit);
 		English->trigger();
+		if (Lock->text() != "ロック")
+		{
+			return 15;
+		}
+		QInputMethodEvent Done;
+		QApplication::sendEvent(Search, &Done);
+		QApplication::processEvents();
 		if (!Lock->isChecked() || Lock->text() != "Lock" || QSettings().value("DisplayLanguage").toString() != "en-US")
 		{
 			return 12;
@@ -67,11 +84,17 @@ namespace GEE::Editor
 		English->trigger();
 		QApplication::processEvents();
 		if (!Accept->isEnabled() || Accept->text() != "Apply" || Seek->value() != 5000 ||
-		    Count->value() != 24 || Window.windowTitle() != Title ||
+		    Count->value() != 24 || Name->text() != LayerName || Window.windowTitle() != Title ||
 		    !Window.grab().save(QApplication::applicationDirPath() + "/English.png"))
 		{
 			return 13;
 		}
+		Compare->click();
+		if (Compare->text() != "Show proposal" || !Accept->isEnabled())
+		{
+			return 16;
+		}
+		Compare->click();
 		Accept->click();
 		Japanese->trigger();
 		if (Count->value() != 12)

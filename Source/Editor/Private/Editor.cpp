@@ -351,6 +351,7 @@ namespace GEE::Editor
 				connect(Write, &QPushButton::clicked, this, [this]() { Save(false); });
 				Project->addStretch();
 				QVBoxLayout* Library = new QVBoxLayout(Panel("Library", Qt::LeftDockWidgetArea, 220));
+				Search->setObjectName("PresetSearch");
 				Library->addWidget(BindText(Search, "Search", "placeholderText"));
 				connect(Search, &QLineEdit::textChanged, this, &FEditor::FilterPresets);
 				for (const FEffectLayer& Layer : Presets.Layers)
@@ -413,6 +414,7 @@ namespace GEE::Editor
 				Form->addRow(BindText(new QLabel, "Red"), Red);
 				Form->addRow(BindText(new QLabel, "Green"), Green);
 				Form->addRow(BindText(new QLabel, "Blue"), Blue);
+				Name->setObjectName("LayerName");
 				Count->setObjectName("BurstCount");
 				Locked->setObjectName("Lock");
 				Halve->setObjectName("Halve");
@@ -456,6 +458,7 @@ namespace GEE::Editor
 				Proposal->setObjectName("Proposal");
 				Proposal->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
 				Assistant->addWidget(BindText(Halve, "Halve"));
+				Compare->setObjectName("Compare");
 				Assistant->addWidget(Compare);
 				QHBoxLayout* Actions = new QHBoxLayout;
 				Actions->addWidget(BindText(Discard, "Discard"));
@@ -659,7 +662,7 @@ namespace GEE::Editor
 				Proposal->setToolTip(Proposal->text().toHtmlEscaped());
 			}
 
-			void Propose()void Propose()
+			void Propose()
 			{
 				const std::expected<std::string, FValidationError> Id = Session->BeginRequest(EMode::Edit);
 				if (!Id)

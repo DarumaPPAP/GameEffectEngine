@@ -1,10 +1,11 @@
 # GameEffectEngine Editor 先行版
 
-Windows x64。ZIP を空のフォルダへ全展開し、GameEffectEngine.exe を起動する。DLL、platforms、SolarBurst.gee.json は同じ配置を維持する。署名なしの開発用ビルド。
+Windows x64。ZIP を空のフォルダへ全展開し、GameEffectEngine.exe を起動する。DLL、platforms、Localization、SolarBurst.gee.json は同じ配置を維持する。署名なしの開発用ビルド。
 
-- 起動時は Solar Burst の火花を選択。Space で再生・停止し、時間軸の青いハンドルで移動する。下の行で層を選び、右で名前、表示、ロック、一括発生数、発光、RGB の基準値を変更する。キー付きの値は再生時にキーが優先される。
-- 左のプリセットを押すと選択行の上に作例の層を追加する。短い作品で時間範囲が合わない場合は追加を拒否する。Ctrl+Z と Ctrl+Y で履歴を移動する。
-- 「発生数を半分にする」は通信しない固定提案。未採用の状態で候補を確認し、適用または破棄する。保存対象は確定済みの値だけ。
+- 環境設定 → 表示言語 / Language から日本語と English を切り替える。英語画面では Preferences → Language / 表示言語。設定は Windows のユーザーごとに保存する。レイヤー名は作品のデータなので翻訳しない。
+- 起動時は Solar Burst の火花を選択。Space で再生・停止し、時間軸の目盛りをクリックまたはドラッグして移動する。菱形は秒単位のキーで、寿命比のキーは含めない。下の行で層を選び、右で名前、表示、ロック、一括発生数、発光、RGB の基準値を変更する。キー付きの値は再生時にキーが優先される。
+- 左の検索欄で表示名を絞り込める。プリセットを押すと選択行の上に作例の層を追加する。短い作品で時間範囲が合わない場合は追加を拒否する。Ctrl+Z と Ctrl+Y で履歴を移動する。
+- 「発生数を半分にする」は通信しない固定提案。「変更前を見る」「提案を見る」で同じ時刻の表示を比較し、適用または破棄する。保存対象は確定済みの値だけ。
 - 最初の保存は新規ファイルに行う。既存作品は「開く」から読み込む。別名保存は新しいパス専用。外部素材の複製は行わない。
 - これは UI 操作確認用。CPU 評価の正面表示を QPainter で近似し、円・リングと速度方向の平面を中心に表示する。画像・マスク、3D、正確な合成や GPU 描画の評価には使わない。10万候補を超えるフレームは表示を中止する。AI 接続・カーブ編集・ノード画面は未実装。
 
@@ -17,7 +18,7 @@ msbuild Source\Editor\gee_editor.vcxproj /m /p:Platform=x64 /p:Configuration=Rel
 build\bin\x64\Release\gee_editor\GameEffectEngine.exe
 ```
 
-Qt が不要な既存の GameEffectEngine.slnx はそのまま利用できる。Editor は独立した MSBuild ターゲット。CI のみ /p:GeeSmoke=true を指定して --smoke-test で画面の撮影、ロック、編集、提案、Undo、Redo を確認する。IME、実機 DPI、Dock 再接続、実 GPU は別途確認する。
+Qt が不要な既存の GameEffectEngine.slnx はそのまま利用できる。Editor は独立した MSBuild ターゲット。CI のみ /p:GeeSmoke=true を指定して --smoke-test で日英の画面の撮影、言語設定の保持、ロック、編集、提案、Undo、Redo を確認する。IME、実機 DPI、Dock 再接続、実 GPU は別途確認する。
 
 ## 同梱物
 
