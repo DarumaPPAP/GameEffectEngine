@@ -26,6 +26,11 @@ namespace GEE::Editor
 		void ClearImages();
 		/** 読込済みの素材を作品内の ID で共有する。 */
 		void AddImage(const Core::FAssetId& Id, const QImage& Image);
+		/** 指定した素材が描画用の画像一覧にあるかを返す。 */
+		bool HasImage(const Core::FAssetId& Id) const
+		{
+			return ImageIndices.contains(Id.Value);
+		}
 		/** 作品開始からの秒数を指定する。 */
 		void Seek(double TimeSeconds);
 		/** 表示方式を変更する。作品の編集中は角度を維持する。 */

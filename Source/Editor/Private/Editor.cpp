@@ -280,7 +280,17 @@ namespace GEE::Editor
 				    [this]() { Finish(Session->Undo()); }), "Undo");
 				Undo->setObjectName("Undo");
 				QAction* Redo = BindText(Edit->addAction(QString(), QKeySequence::Redo, this,
-				    [this]() { Finish(Session->Redo()); }), "Redo");
+				    [this]()
+				    {
+					    const std::size_t Before = Document().Assets.size();
+					    const FEditResult Result = Session->Redo();
+					    // 別名保存で画像一覧を再構築した後は、取り消し中の素材が未読込になる。
+					    if (Result && Document().Assets.size() > Before && !Canvas->HasImage(Document().Assets.back().AssetId))
+					    {
+						    LoadImages();
+					    }
+					    Finish(Result);
+				    }), "Redo");
 				Redo->setObjectName("Redo");
 				Edit->addSeparator();
 				Duplicate = BindText(Edit->addAction(QString(), this, [this]() { ApplyCommand(FDuplicate{}); }), "Duplicate");

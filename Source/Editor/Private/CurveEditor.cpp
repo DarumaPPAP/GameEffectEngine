@@ -13,6 +13,7 @@
 #include <QSizePolicy>
 #include <QKeySequence>
 #include <QShortcut>
+#include <QSignalBlocker>
 #include <QPushButton>
 #include <QVBoxLayout>
 #include <algorithm>
@@ -171,6 +172,7 @@ namespace GEE::Editor
 		Time.setObjectName("KeyTime");
 		Value.setObjectName("KeyValue");
 		Time.setDecimals(9);
+		Time.setKeyboardTracking(false);
 		Time.setSingleStep(.01);
 		Value.setDecimals(9);
 		Value.setRange(Property.Minimum.value_or(-std::numeric_limits<double>::max()),
@@ -242,28 +244,71 @@ namespace GEE::Editor
 		};
 		QObject::connect(&Time, &QDoubleSpinBox::valueChanged, &Dialog, ShowCursor);
 		QObject::connect(&Value, &QDoubleSpinBox::valueChanged, &Dialog, ShowCursor);
-		const auto Load = [&]()
+		// 未編集の欄は表示桁数に丸めず、元のキーから引き継ぐ。
+		const FEffectKey* Original = nullptr;
+		double DisplayTime = 0.;
+		double DisplayValue = 0.;
+		std::array<double, 4> DisplayHandles{};
+		const auto AtTime = [&](double T) -> const FEffectKey*
 		{
-			const bool bLife = Axis.currentIndex() == 1;
-			Plot.bLife = bLife;
-			Plot.Duration = bLife ? 1. : DurationSeconds;
-			Time.setMaximum(bLife ? 100. : DurationSeconds);
-			Time.setSuffix(bLife ? " %" : " s");
-			const int Index = Selection.currentIndex() - 1;
-			const FEffectKey* Key = Index < 0 ? nullptr : &Plot.Keys[static_cast<std::size_t>(Index)];
-			const double T = Key ? Key->Time : bLife ? 0. : TimeSeconds;
-			Time.setValue(T * (bLife ? 100. : 1.));
+			for (const FEffectKey& Other : Plot.Keys)
+			{
+				if (std::round(Other.Time * 1e9) == std::round(T * 1e9))
+				{
+					return &Other;
+				}
+			}
+			return nullptr;
+		};
+		const auto LoadFields = [&](const FEffectKey* Key, double T)
+		{
+			Original = Key;
+			DisplayTime = Time.value();
 			Value.setValue(Key ? Key->Value : Plot.Keys.empty() ? Base : Simulation::Interpolate(Plot.Keys, T));
+			DisplayValue = Value.value();
 			Mode.setCurrentIndex(Key ? static_cast<int>(Key->Interpolation) : 1);
 			for (std::size_t I = 0; I < Handles.size(); ++I)
 			{
 				Handles[I].setValue(Key && Key->Handles ? (*Key->Handles)[I / 2][I % 2]
 				    : I % 2 ? Value.value() : I == 0 ? .33 : .67);
+				DisplayHandles[I] = Handles[I].value();
 			}
-			Remove.setEnabled(Key != nullptr);
 			UpdateHandles();
 			ShowCursor();
 		};
+		const auto Load = [&]()
+		{
+			const bool bLife = Axis.currentIndex() == 1;
+			Plot.bLife = bLife;
+			Plot.Duration = bLife ? 1. : DurationSeconds;
+			const QSignalBlocker Block(Time);
+			Time.setMaximum(bLife ? 100. : DurationSeconds);
+			Time.setSuffix(bLife ? " %" : " s");
+			const int Index = Selection.currentIndex() - 1;
+			const double T = Index < 0 ? (bLife ? 0. : TimeSeconds) : Plot.Keys[static_cast<std::size_t>(Index)].Time;
+			Time.setValue(T * (bLife ? 100. : 1.));
+			LoadFields(Index < 0 ? AtTime(T) : &Plot.Keys[static_cast<std::size_t>(Index)], T);
+			Remove.setEnabled(Index >= 0);
+		};
+		QObject::connect(&Time, &QDoubleSpinBox::valueChanged, &Dialog, [&](double Input)
+		{
+			if (Selection.currentIndex() == 0)
+			{
+				const double T = Input / (Plot.bLife ? 100. : 1.);
+				const FEffectKey* Target = AtTime(T);
+				if (Target && Target != Original)
+				{
+					const double Entered = Value.value();
+					const bool bEdited = Entered != DisplayValue;
+					LoadFields(Target, T);
+					if (bEdited)
+					{
+						Value.setValue(Entered);
+					}
+				}
+				Original = Target;
+			}
+		});
 		QObject::connect(&Axis, &QComboBox::currentIndexChanged, &Dialog, Load);
 		QObject::connect(&Selection, &QComboBox::currentIndexChanged, &Dialog, Load);
 		Plot.Select = [&](int Index) { Selection.setCurrentIndex(Index + 1); };
@@ -285,17 +330,26 @@ namespace GEE::Editor
 		{
 			const bool bLife = Axis.currentIndex() == 1;
 			FEffectKey Key;
-			Key.Time = Time.value() / (bLife ? 100. : 1.);
-			Key.Value = Value.value();
+			Key.Time = Original && Time.value() == DisplayTime ? Original->Time : Time.value() / (bLife ? 100. : 1.);
+			Key.Value = Original && Value.value() == DisplayValue ? Original->Value : Value.value();
 			Key.Interpolation = static_cast<EInterpolationMode>(Mode.currentIndex());
 			if (Key.Interpolation == EInterpolationMode::Bezier)
 			{
-				Key.Handles.emplace()[0] = {Handles[0].value(), Handles[1].value()};
-				(*Key.Handles)[1] = {Handles[2].value(), Handles[3].value()};
+				Key.Handles.emplace();
+				for (std::size_t I = 0; I < Handles.size(); ++I)
+				{
+					(*Key.Handles)[I / 2][I % 2] = Original && Original->Handles && Handles[I].value() == DisplayHandles[I]
+					    ? (*Original->Handles)[I / 2][I % 2] : Handles[I].value();
+				}
 			}
-			if (Selection.currentIndex() > 0)
+			if (Original)
 			{
-				Key.KeyId = Plot.Keys[static_cast<std::size_t>(Selection.currentIndex() - 1)].KeyId;
+				Key.KeyId = Original->KeyId;
+				if (Key == *Original)
+				{
+					Dialog.accept();
+					return;
+				}
 			}
 			else
 			{
@@ -303,14 +357,6 @@ namespace GEE::Editor
 				while (std::ranges::contains(Plot.Keys, Key.KeyId, &FEffectKey::KeyId))
 				{
 					Key.KeyId.Value += "x";
-				}
-				for (const FEffectKey& Other : Plot.Keys)
-				{
-					if (std::round(Other.Time * 1e9) == std::round(Key.Time * 1e9))
-					{
-						Key.KeyId = Other.KeyId;
-						break;
-					}
 				}
 			}
 			Result = FPutKey{Layer.LayerId, Property.Id, std::string(Property.Unit),
