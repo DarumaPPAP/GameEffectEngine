@@ -13,7 +13,7 @@ namespace GEE::Rendering
 
     namespace
     {
-        int Run(std::string_view Api, HWND Window, bool bHardwareOnly)
+        int Run(std::string_view Api, HWND Window, bool bHardwareOnly, std::string_view Mode)
         {
             RefCntAutoPtr<IRenderDevice> Device;
             RefCntAutoPtr<IDeviceContext> Context;
@@ -34,6 +34,10 @@ namespace GEE::Rendering
                 }
                 EngineD3D11CreateInfo Info;
                 Info.Features.ComputeShaders = DEVICE_FEATURE_STATE_ENABLED;
+                if (Mode == "--measure" || Mode == "--quick")
+                {
+                    Info.Features.DurationQueries = DEVICE_FEATURE_STATE_OPTIONAL;
+                }
                 Factory->CreateDeviceAndContextsD3D11(Info, &Device, &Context);
                 if (Device && Context)
                 {
@@ -49,6 +53,10 @@ namespace GEE::Rendering
                 }
                 EngineD3D12CreateInfo Info;
                 Info.Features.ComputeShaders = DEVICE_FEATURE_STATE_ENABLED;
+                if (Mode == "--measure" || Mode == "--quick")
+                {
+                    Info.Features.DurationQueries = DEVICE_FEATURE_STATE_OPTIONAL;
+                }
                 Factory->CreateDeviceAndContextsD3D12(Info, &Device, &Context);
                 if (Device && Context)
                 {
@@ -64,6 +72,10 @@ namespace GEE::Rendering
                 }
                 EngineVkCreateInfo Info;
                 Info.Features.ComputeShaders = DEVICE_FEATURE_STATE_ENABLED;
+                if (Mode == "--measure" || Mode == "--quick")
+                {
+                    Info.Features.DurationQueries = DEVICE_FEATURE_STATE_OPTIONAL;
+                }
                 Factory->CreateDeviceAndContextsVk(Info, &Device, &Context);
                 if (Device && Context)
                 {
@@ -108,7 +120,7 @@ namespace GEE::Rendering
                         return 5;
                     }
                 }
-                if (!Verify(Device, Context, Chain))
+                if (!Verify(Device, Context, Chain, Pass == 0 ? Mode : std::string_view{}))
                 {
                     return 6;
                 }
@@ -121,9 +133,11 @@ namespace GEE::Rendering
 
 int main(int Count, char** Args)
 {
-    if (Count < 2 || Count > 3 || (Count == 3 && std::string_view(Args[2]) != "--allow-software"))
+    const std::string_view Mode = Count >= 3 ? Args[2] : "";
+    if (Count < 2 || Count > 3 || (!Mode.empty() && Mode != "--allow-software" &&
+        Mode != "--capture" && Mode != "--measure" && Mode != "--quick"))
     {
-        std::puts("Rendering.exe D3D11|D3D12|Vulkan [--allow-software]");
+        std::puts("Rendering.exe D3D11|D3D12|Vulkan [--measure|--capture|--allow-software|--quick]");
         return 1;
     }
     std::setvbuf(stdout, nullptr, _IONBF, 0);
@@ -136,7 +150,7 @@ int main(int Count, char** Args)
         return 1;
     }
     std::printf("requested=%s\n", Args[1]);
-    const int Result = GEE::Rendering::Run(Args[1], Window, Count == 2);
+    const int Result = GEE::Rendering::Run(Args[1], Window, Mode != "--quick" && Mode != "--allow-software", Mode);
     DestroyWindow(Window);
     std::printf("api=%s result=%d (2=loader 3=device/surface 4=hardware required 5=resize 6=verification)\n", Args[1], Result);
     return Result;

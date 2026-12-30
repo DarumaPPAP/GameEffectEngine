@@ -7,6 +7,11 @@ on:
       - "Directory.Build.props"
       - ".github/workflows/editor-preview.yml"
   workflow_dispatch:
+  workflow_call:
+    inputs:
+      gpu:
+        type: boolean
+        default: false
 permissions:
   contents: read
 jobs:
@@ -16,6 +21,19 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
+          persist-credentials: false
+      - uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830
+        if: inputs.gpu
+        with:
+          path: build/engines
+          key: m2-kit-v145-release-1c36f1a-${{ hashFiles('validation/rendering/engines/CMakeLists.txt') }}
+          fail-on-cache-miss: true
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        if: inputs.gpu
+        with:
+          repository: DiligentGraphics/DiligentCore
+          ref: 1c36f1a32231c13ca4020b4caff2d7188c5813bc
+          path: build/DiligentCore
           persist-credentials: false
       - name: Verify editor translations
         run: python Tests/Editor/CheckLocalization.py
@@ -36,7 +54,7 @@ jobs:
           $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
           $msbuild = & $vswhere -latest -products '*' -version '[18.0,19.0)' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -find 'MSBuild\Current\Bin\amd64\MSBuild.exe'
           if (!$msbuild) { throw 'VS 2026 MSBuild missing' }
-          & $msbuild Source/Editor/gee_editor.vcxproj /m /p:Configuration=Release /p:GeeSmoke=true /p:Platform=x64 /v:minimal
+          & $msbuild Source/Editor/gee_editor.vcxproj /m /p:Configuration=Release /p:GeeSmoke=true /p:GeeGpuPreview=${{ inputs.gpu || false }} /p:DiligentRoot="$env:GITHUB_WORKSPACE\build\DiligentCore" /p:Platform=x64 /v:minimal
           if ($LASTEXITCODE) { exit 1 }
           $vs = & $vswhere -latest -products '*' -version '[18.0,19.0)' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
           $crt = Get-ChildItem "$vs/VC/Redist/MSVC/*/x64/Microsoft.VC*.CRT" -Directory | Sort-Object FullName -Descending | Select-Object -First 1
@@ -54,6 +72,32 @@ jobs:
             if ($LASTEXITCODE) { exit 1 }
           }
           if ((git hash-object "$out/BIZUDPGothic-Regular.ttf") -ne '0753da0963c2fa25c5b5990d13f51842cb34e50d') { throw 'Invalid font' }
+      - name: Verify native Editor viewport
+        if: inputs.gpu
+        shell: pwsh
+        run: |
+          $out = 'build/bin/x64/Release/gee_editor'
+          Copy-Item build/engines/Notices $out -Recurse
+          New-Item build/gpu -ItemType Directory -Force
+          Copy-Item "$out/*" build/gpu -Recurse
+          $roots = @("$env:ProgramFiles/Google/Chrome/Application", "${env:ProgramFiles(x86)}/Microsoft/Edge/Application")
+          $icd = Get-ChildItem $roots -Recurse -Filter vk_swiftshader_icd.json -ErrorAction SilentlyContinue | Select-Object -First 1
+          if ($icd) {
+            $env:VK_DRIVER_FILES = $icd.FullName
+            $env:VK_ICD_FILENAMES = $icd.FullName
+            $loader = Join-Path $icd.DirectoryName vulkan-1.dll
+            if (Test-Path $loader) { Copy-Item $loader build/gpu }
+          }
+          foreach ($api in 'D3D11','D3D12','Vulkan') {
+            $p = Start-Process 'build/gpu/GameEffectEngine.exe' -ArgumentList '--smoke-test','--gpu',$api -PassThru
+            if (!$p.WaitForExit(75000)) { $p.Kill(); throw "$api timeout" }
+            if ($p.ExitCode -ne 0) { throw "$api failed ($($p.ExitCode))" }
+            Write-Host "$api verified"
+          }
+          Remove-Item build/gpu/Preview.hlsl
+          $p = Start-Process 'build/gpu/GameEffectEngine.exe' -ArgumentList '--smoke-test','--gpu','--missing-shader','D3D11' -PassThru
+          if (!$p.WaitForExit(45000)) { $p.Kill(); throw 'Missing shader test timed out' }
+          if ($p.ExitCode -ne 0) { throw "API reselection failed ($($p.ExitCode))" }
       - name: Launch packaged editor and verify editing
         shell: pwsh
         run: |
@@ -67,6 +111,11 @@ jobs:
           $p = Start-Process 'build/bin/x64/Release/gee_editor/GameEffectEngine.exe' -ArgumentList '--smoke-test' -PassThru
           if (!$p.WaitForExit(45000)) { $p.Kill(); throw 'Launch timeout' }
           if ($p.ExitCode -ne 0) { throw "Editor smoke test failed ($($p.ExitCode))" }
+          foreach ($mode in '--layout-save','--layout-restore') {
+            $layout = Start-Process "$out/GameEffectEngine.exe" -ArgumentList '--smoke-test',$mode -PassThru
+            if (!$layout.WaitForExit(45000)) { $layout.Kill(); throw "Layout timeout $mode" }
+            if ($layout.ExitCode -ne 0) { throw "Layout $mode failed ($($layout.ExitCode))" }
+          }
           Move-Item "$out/NewProject.png" build/NewProject.png
           Move-Item "$out/Start.png" build/Start.png
           Move-Item "$out/Empty.png" build/Empty.png
@@ -74,7 +123,7 @@ jobs:
           Move-Item build/bin/x64/Release/gee_editor/Preview.png build/Preview.png
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          name: GameEffectEngineEditor-Windows-x64
+          name: ${{ inputs.gpu && 'GameEffectEngine-GPU-Windows-x64' || 'GameEffectEngineEditor-Windows-x64' }}
           path: |
             build/bin/x64/Release/gee_editor/**
             !build/bin/x64/Release/gee_editor/*.pdb
@@ -82,8 +131,9 @@ jobs:
           if-no-files-found: error
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          name: Editor-Screenshot
+          name: ${{ inputs.gpu && 'Editor-GPU-Screenshot' || 'Editor-Screenshot' }}
           path: |
+            build/gpu/*.png
             build/Preview.png
             build/English.png
             build/NewProject.png

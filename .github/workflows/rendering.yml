@@ -5,6 +5,9 @@ on:
       - "Directory.Build.props"
       - "validation/rendering/**"
       - "Source/Rendering/**"
+      - "Source/Editor/**"
+      - "Tests/Editor/**"
+      - ".github/workflows/editor-preview.yml"
       - "Source/Core/**"
       - "Source/Simulation/**"
       - ".github/workflows/rendering.yml"
@@ -23,7 +26,7 @@ jobs:
         id: sdk
         with:
           path: build/engines
-          key: m2-v145-release-1c36f1a-${{ hashFiles('validation/rendering/engines/CMakeLists.txt') }}
+          key: m2-kit-v145-release-1c36f1a-${{ hashFiles('validation/rendering/engines/CMakeLists.txt') }}
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           repository: DiligentGraphics/DiligentCore
@@ -37,6 +40,9 @@ jobs:
           $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
           $msbuild = & $vswhere -latest -products '*' -version '[18.0,19.0)' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -find 'MSBuild\Current\Bin\amd64\MSBuild.exe'
           if (!$msbuild) { throw 'VS 2026 MSBuild missing' }
+          New-Item build/capture -ItemType Directory -Force
+          curl.exe -fsSL --retry 3 -o build/capture/renderdoc_app.h https://raw.githubusercontent.com/baldurk/renderdoc/e6905876838977faf2f70958a4b5cfc5558f2527/renderdoc/api/app/renderdoc_app.h
+          if ($LASTEXITCODE -or (git hash-object build/capture/renderdoc_app.h) -ne 'c01e05932e2d4d424a269a254192baa55e20b811') { throw 'RenderDoc API header mismatch' }
           & $msbuild validation/rendering/Rendering.vcxproj /m /p:Configuration=Release /p:Platform=x64 /v:minimal
           if ($LASTEXITCODE) { throw 'Build failed' }
       - name: Build external engines
@@ -52,6 +58,14 @@ jobs:
           if ($dll.Count -ne 3) { throw 'Expected three backend DLLs' }
           $dll | Copy-Item -Destination build/engines
           Get-FileHash build/engines/*.dll
+          $root = (Resolve-Path validation/editor-stack/deps/DiligentCore).Path
+          $notices = @(Get-ChildItem $root -File -Recurse | Where-Object { $_.Name -match '^(LICENSE|COPYING|NOTICE|COPYRIGHT|ThirdPartyNotices)([._-].*)?$' })
+          if (!$notices.Count) { throw 'Missing dependency notices' }
+          foreach ($file in $notices) {
+            $to = Join-Path build/engines/Notices ([IO.Path]::GetRelativePath($root, $file.FullName))
+            New-Item (Split-Path $to) -ItemType Directory -Force | Out-Null
+            Copy-Item -LiteralPath $file.FullName -Destination $to
+          }
       - uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830
         if: steps.sdk.outputs.cache-hit != 'true'
         with:
@@ -59,17 +73,62 @@ jobs:
           key: ${{ steps.sdk.outputs.cache-primary-key }}
       - name: Stage engines
         id: stage
+        env:
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
         shell: pwsh
         run: |
           Copy-Item build/engines/*.dll build/rendering
+          Copy-Item build/engines/Notices build/rendering -Recurse
+          $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products '*' -version '[18.0,19.0)' -property installationPath
+          $crt = Get-ChildItem "$vs/VC/Redist/MSVC/*/x64/Microsoft.VC*.CRT" -Directory | Sort-Object FullName -Descending | Select-Object -First 1
+          if (!$crt) { throw 'MSVC runtime missing' }
+          Copy-Item "$($crt.FullName)/*.dll" build/rendering
+          Copy-Item validation/rendering/README.md,validation/rendering/RunHardware.cmd,validation/rendering/CollectMetrics.cmd build/rendering
+          Copy-Item build/capture/renderdoc_app.h build/rendering/Notices/
+          foreach ($script in 'RunHardware.cmd','CollectMetrics.cmd') {
+            (Get-Content validation/rendering/$script) | Set-Content build/rendering/$script -Encoding ascii
+          }
+          $revision = if ($env:PR_HEAD) { $env:PR_HEAD } else { $env:GITHUB_SHA }
+          $revision | Set-Content build/rendering/Revision.txt
           Get-ChildItem build/rendering
+          $env:GEE_UNATTENDED = '1'
+          Push-Location build/rendering
+          try {
+            cmd /c RunHardware.cmd
+            if ($LASTEXITCODE -ne 1) { throw 'Hardware-only smoke should reject software drivers' }
+            $report = Get-ChildItem -Filter Results-*.zip | Select-Object -First 1
+            if (!$report) { throw 'Missing report' }
+            Expand-Archive -LiteralPath $report.FullName -DestinationPath ../report
+            $status = Get-Content ../report/Status.txt
+            if ($status -notcontains 'measure_D3D11=4' -or $status -notcontains 'measure_D3D12=4' -or $status -notcontains 'capture=skipped') { throw 'Software gate failure' }
+            $log = "metric,cpu,burst,699999999,evaluate_us,51,1,2"
+            foreach ($api in 'D3D11','D3D12','Vulkan') {
+              @($log, ("`e[39m" + $log)) | Set-Content "../report/$api.log" -Encoding ascii
+            }
+            cmd /c CollectMetrics.cmd ../report
+            if ($LASTEXITCODE) { throw 'CSV collection failed' }
+            $metrics = Import-Csv ../report/Metrics.csv
+            if (($metrics.api -join ',') -ne 'D3D11,D3D11,D3D12,D3D12,Vulkan,Vulkan') { throw 'Missing API or ANSI row' }
+            'measure_D3D12=0' | Add-Content ../report/Status.txt
+            cmd /c CollectMetrics.cmd ../report
+            if ($LASTEXITCODE -ne 1) { throw 'Incomplete metrics accepted' }
+            Remove-Item Results-* -Recurse -Force
+            $global:LASTEXITCODE = 0
+          } finally {
+            Pop-Location
+          }
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: GameEffectEngine-M2-Windows-x64
+          path: build/rendering/
+          if-no-files-found: error
       - name: D3D11
         working-directory: build/rendering
-        run: ./Rendering.exe D3D11 --allow-software
+        run: ./Rendering.exe D3D11 --quick
       - name: D3D12
         if: "!cancelled() && steps.stage.outcome == 'success'"
         working-directory: build/rendering
-        run: ./Rendering.exe D3D12 --allow-software
+        run: ./Rendering.exe D3D12 --quick
       - name: Vulkan
         if: "!cancelled() && steps.stage.outcome == 'success'"
         working-directory: build/rendering
@@ -84,4 +143,10 @@ jobs:
             $loader = Join-Path $icd.DirectoryName vulkan-1.dll
             if (Test-Path $loader) { Copy-Item $loader . }
           }
-          ./Rendering.exe Vulkan --allow-software
+          ./Rendering.exe Vulkan --quick
+
+  integration:
+    needs: windows
+    uses: ./.github/workflows/editor-preview.yml
+    with:
+      gpu: true

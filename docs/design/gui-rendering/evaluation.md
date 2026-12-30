@@ -4,13 +4,13 @@
 
 ## 選定の前提
 
-初版では既存GUIライブラリを使い、WindowsのプレビューでDirect3D 11・Direct3D 12・Vulkanをすべて扱う。比較するのはGUIと、3つのAPIの違いを吸収する描画基盤（RHI）の実装方法。[個別の試作結果](../../audit.md)と、下記の正式採用条件を分ける。実機の描画性能は未計測。
+初版では既存GUIライブラリを使い、WindowsのプレビューでDirect3D 11・Direct3D 12・Vulkanをすべて扱う。比較するのはGUIと、3つのAPIの違いを吸収する描画基盤（RHI）の実装方法。[個別の試作結果](../../audit.md)と、下記の正式採用条件を分ける。[M2 固定入力の実機計測](https://github.com/DarumaPPAP/GameEffectEngine/pull/16)と Editor の実機性能は区別する。
 
 ## Windowsの開発基準
 
 GameEffectEngine本体は **C++23** で開発する。Visual Studio 2026、MSVC v145（Build Tools 14.52以降）、MSBuildを使う。Windows向けの初版ではVisual Studioのプロジェクトを直接管理し、生成ツールの版や追加のPATH設定に製品ビルドを依存させない。[MSVCの正式な言語モード](https://learn.microsoft.com/en-us/cpp/overview/what-s-new-for-msvc?view=msvc-180)と[製品ビルドの確認手順](../../development/verification.md)に従う。
 
-[技術試作](../../../validation/editor-stack/README.md)は再現用にCMake構成を維持する。GUIなしの編集テストと描画試作は分離する。QtとDiligentCoreの結合は未検証であり、正式採用の判断には製品構成での統合と配布条件の確認も含める。
+[技術試作](../../../validation/editor-stack/README.md)は再現用にCMake構成を維持する。GUIなしの編集テストと描画試作は分離する。[Qt と DiligentCore の接続試験](../../../Source/Editor/README.md#gpu-描画の検証版)を通常版と別に用意し、正式採用の判断には製品構成での統合と配布条件の確認も含める。
 
 ## 試作候補
 
@@ -33,7 +33,7 @@ GameEffectEngine本体は **C++23** で開発する。Visual Studio 2026、MSVC 
 | 独自RHI | 必要な描画、資源管理、同期、画面提示を3つのAPIごとに実装する案 | 既存基盤で解消できない制約があり、3実装の保守を引き受ける理由が示せた場合に検討する |
 | QtのQRhi | [QRhiWidget](https://doc.qt.io/qt-6/qrhiwidget.html)は描画をWidgetに合成できる。関連するQRhiクラスには互換性保証の制約がある | Qtと一緒に描画実装まで交換する負担があるため、描画側をQtから独立させたい今回は優先度を下げる |
 
-**接続の試作案**　Qt側でプレビュー専用のネイティブ表示先を用意し、Windowsのウィンドウハンドルを接続部分でDiligentCoreに渡す。3つのAPIとも同じ領域の画面提示は描画側に任せる。Qtによる別のスワップチェーンやVulkanサーフェスを同じ表示先に作らない。組み合わせの動作は未確認。埋め込み時には[表示先の寿命と重なり](backends.md)を検証する。
+**接続の試作案**　Qt側でプレビュー専用のネイティブ表示先を用意し、Windowsのウィンドウハンドルを接続部分でDiligentCoreに渡す。3つのAPIとも同じ領域の画面提示は描画側に任せる。Qtによる別のスワップチェーンやVulkanサーフェスを同じ表示先に作らない。自動試験では作品を開き、粒数を変えた後と Undo 後の画像を同一 API 内で比較する。埋め込み時には[表示先の寿命と重なり](backends.md)を検証する。
 
 **採用前の確認**　候補ごとに実際に使用したバージョン、対象モジュール、配布する依存物、ライセンスと必要な表示を記録する。[Qtのライセンス](https://doc.qt.io/qt-6/licensing.html)は配布方法と使用モジュールを決めてから確認する。リポジトリの公開だけで配布条件を満たすとは判断しない。
 
