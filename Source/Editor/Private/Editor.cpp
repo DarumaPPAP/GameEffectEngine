@@ -1182,6 +1182,8 @@ namespace GEE::Editor
 				{
 					Pages->widget(0)->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Ignored);
 					Pages->setCurrentIndex(1);
+					// 最初の保存通知でプレビューの寸法が変わらないよう、作品を開く時点で領域を確保する。
+					statusBar()->show();
 					ProjectTools->show();
 					setContextMenuPolicy(Qt::DefaultContextMenu);
 					View->setEnabled(true);

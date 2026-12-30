@@ -216,7 +216,14 @@ namespace GEE::Editor
 		{
 			return 67;
 		}
-		if (QApplication::arguments().contains("--work-load"))
+		const bool bSaveWork = QApplication::arguments().contains("--work-save");
+		const bool bLoadWork = QApplication::arguments().contains("--work-load");
+		if (bSaveWork || bLoadWork)
+		{
+			// ドック寸法に依存せず、同じ投影条件で保存前後の全画素を照合する。
+			Canvas->setFixedSize(480, 270);
+		}
+		if (bLoadWork)
 		{
 			QMenu* Menu = Window.findChild<QMenu*>("RecentMenu");
 			if (!Menu || Menu->actions().size() != 1)
@@ -226,10 +233,17 @@ namespace GEE::Editor
 			Menu->actions().first()->trigger();
 			Seek->setValue(500);
 			QApplication::processEvents();
+			if (Rows->rowCount() != 1 || Count->value() != 64 || Scale->value() != 0.125 || Red->value() != 0.25)
+			{
+				return 69;
+			}
 			const QImage Expected(Reference);
-			return Rows->rowCount() == 1 && Count->value() == 64 && Scale->value() == 0.125 &&
-			    Red->value() == 0.25 && !Expected.isNull() &&
-			    Read() == Expected.convertToFormat(QImage::Format_RGBA8888) ? 0 : 69;
+			const QImage Actual = Read();
+			if (Expected.isNull() || Actual.isNull() || Expected.size() != Actual.size())
+			{
+				return 76;
+			}
+			return Actual == Expected.convertToFormat(QImage::Format_RGBA8888) ? 0 : 77;
 		}
 		const QFontMetrics Font = Halve->fontMetrics();
 		if (!Font.inFont(QChar(u'火')) || !Font.inFont(QChar(u'レ')) || !Font.inFont(QChar(u'A')))
@@ -312,7 +326,7 @@ namespace GEE::Editor
 		{
 			return 21;
 		}
-		const bool bSaveWork = QApplication::arguments().contains("--work-save");
+		const QSize BeforeSave = Canvas->size();
 		const QString Path = bSaveWork ? Directory + "/OneLayer.gee.json" : Temp.filePath("Empty.gee.json");
 		QApplication::setAttribute(Qt::AA_DontUseNativeDialogs);
 		QTimer::singleShot(0, &Window, [Path]()
@@ -325,6 +339,11 @@ namespace GEE::Editor
 			}
 		});
 		Save->trigger();
+		QApplication::processEvents();
+		if (BeforeSave != Canvas->size())
+		{
+			return 78;
+		}
 		QFile Saved(Path);
 		if (!Saved.open(QIODevice::ReadOnly))
 		{
@@ -352,11 +371,11 @@ namespace GEE::Editor
 			Scale->setValue(0.125);
 			const QImage Scaled = Read();
 			Red->setValue(0.25);
+			const QImage Edited = Read();
 			Save->trigger();
 			QApplication::processEvents();
-			const QImage Edited = Read();
 			return Initial.isNull() || Scaled.isNull() || Initial == Scaled || Scaled == Edited ||
-			    !Edited.save(Reference) || !Window.close() ? 70 : 0;
+			    Read() != Edited || !Edited.save(Reference) || !Window.close() ? 70 : 0;
 		}
 		for (QPushButton* Preset : Presets)
 		{
