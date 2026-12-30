@@ -625,7 +625,6 @@ namespace GEE::Editor
 				connect(Load, &QPushButton::clicked, this, &FEditor::Open);
 				connect(Write, &QPushButton::clicked, this, [this]() { Save(false); });
 				Project->addStretch();
-				Project->parentWidget()->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Maximum);
 				QVBoxLayout* Library = new QVBoxLayout(Panel("Library", Qt::LeftDockWidgetArea, 220));
 				Search->setObjectName("PresetSearch");
 				Library->addWidget(BindText(Search, "Search", "placeholderText"));
@@ -638,7 +637,6 @@ namespace GEE::Editor
 				QVBoxLayout* List = new QVBoxLayout(Body);
 				List->setContentsMargins(0, 0, 0, 0);
 				List->setSpacing(3);
-				Scroll->setMinimumHeight(190);
 				Library->addWidget(Scroll, 1);
 				for (const FEffectLayer& Layer : Presets)
 				{
@@ -1674,6 +1672,11 @@ namespace GEE::Editor
 					{
 						Dock->show();
 					}
+					// 初期配分だけを調整し、ドック再接続時の寸法を制約しない。
+					QDockWidget* Project = findChild<QDockWidget*>("Project");
+					QDockWidget* Library = findChild<QDockWidget*>("Library");
+					resizeDocks({Project, Library}, {Project->minimumSizeHint().height(), height() - Project->minimumSizeHint().height()},
+					            Qt::Vertical);
 					// 作品を初めて開いた時点で全パネルが表示された標準配置を記録する。
 					DefaultLayout = saveState();
 					const QByteArray Layout = QSettings().value("WorkspaceLayout").toByteArray();

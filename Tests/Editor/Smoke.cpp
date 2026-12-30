@@ -197,17 +197,27 @@ namespace GEE::Editor
 				return 49;
 			}
 			Perspective->click();
-			Window.resize(1100, 740);
+			// 最小化からの復帰サイズはデスクトップの作業領域にも依存する。
+			Window.resize(Window.width() == 1100 ? 1440 : 1100, 740);
 			Dock->setFloating(true);
 			Dock->hide();
 			QApplication::processEvents();
 			Dock->setFloating(false);
 			Dock->show();
+			QApplication::sync();
 			QApplication::processEvents();
 			const QImage Resized = Read();
-			if (Resized.isNull() || Resized.size() == Before.size())
+			if (Resized.isNull())
+			{
+				return 110 + View->property("RenderStatus").toInt();
+			}
+			if (Resized.size() == Before.size())
 			{
 				return 50;
+			}
+			if (Resized.size() != View->size() * View->devicePixelRatioF())
+			{
+				return 115;
 			}
 			NextApi->trigger();
 			return QSettings().value("PreviewApi").toString() == NextApi->objectName().mid(3) && Seek->value() == 4700 ? 0 : 51;
