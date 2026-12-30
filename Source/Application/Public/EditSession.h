@@ -59,7 +59,12 @@ namespace GEE::Application
 		/** 選択内の編集か空作品への追加を開始。許可素材は呼出側が指定する。 */
 		[[nodiscard]] std::expected<std::string, Core::FValidationError> BeginRequest(
 		    Editing::EMode Mode, std::vector<Core::FAssetId> Allowed = {});
-		/** 固定提案を検証する。接続やJSONの解釈は含めない。 */
+		/** 選択・ロック変更や履歴操作で失効した依頼を識別する。 */
+		bool HasRequest(const std::string& Id) const
+		{
+			return Request && Request->Id == Id;
+		}
+		/** 提案を検証する。接続やJSONの解釈は含めない。 */
 		[[nodiscard]] Editing::FEditResult Propose(const std::string& RequestId,
 		                                           std::span<const Editing::FCommand> Commands);
 		/** 利用者による採用。仮操作中は保留する。 */

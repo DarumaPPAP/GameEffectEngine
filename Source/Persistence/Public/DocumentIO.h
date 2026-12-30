@@ -63,6 +63,13 @@ namespace GEE::Persistence
 		FSaveResult File;
 	};
 
+	/** 作品と同じ構造規則で、未確定の層またはキーを読む。参照・範囲は編集時に検証する。 */
+	[[nodiscard]] std::expected<Core::FEffectLayer, FDocumentError> ReadLayerJson(const std::string& Bytes);
+	[[nodiscard]] std::expected<Core::FEffectKey, FDocumentError> ReadKeyJson(const std::string& Bytes);
+	/** ファイルや素材パスを含めず、指定した要素だけを書き出す。 */
+	[[nodiscard]] std::expected<std::string, FDocumentError> WriteLayerJson(const Core::FEffectLayer& Layer);
+	[[nodiscard]] std::expected<std::string, FDocumentError> WriteTrackJson(const Core::FEffectTrack& Track);
+
 	/** 一時領域に作品を復元する。欠損素材は参照を維持して返す。 */
 	[[nodiscard]] std::expected<FLoadedDocument, FDocumentError> LoadDocument(
 	    const std::filesystem::path& FilePath);

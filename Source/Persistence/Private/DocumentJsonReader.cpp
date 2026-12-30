@@ -10,6 +10,7 @@
 #include <memory>
 #include <optional>
 #include <string_view>
+#include <type_traits>
 #include <unordered_set>
 #include <vector>
 
@@ -57,6 +58,17 @@ namespace GEE::Persistence::Private
 					return std::unexpected(Error);
 				}
 				return Document;
+			}
+
+			template<typename T>
+			std::expected<T, FDocumentError> ReadElement(yyjson_val* Root)
+			{
+				T Element{};
+				if (!CanRead(Root, Element))
+				{
+					return std::unexpected(Error);
+				}
+				return Element;
 			}
 
 		private:
@@ -729,7 +741,8 @@ namespace GEE::Persistence::Private
 		};
 	}
 
-	std::expected<FEffectDocument, FDocumentError> ReadDocumentJson(const std::string& Bytes)
+	template<typename T>
+	static std::expected<T, FDocumentError> ParseJson(const std::string& Bytes)
 	{
 		yyjson_read_err Error{};
 		// 非破壊モードでは yyjson が入力を複製する。可変ポインターは in-situ と共通の API のため。
@@ -741,6 +754,31 @@ namespace GEE::Persistence::Private
 			return std::unexpected(FDocumentError{EDocumentError::Syntax, std::to_string(Error.pos),
 			                                      Error.msg ? Error.msg : "JSONの解析に失敗しました"});
 		}
-		return FDocumentJsonReader{}.Read(yyjson_doc_get_root(Doc.get()));
+		if constexpr (std::is_same_v<T, FEffectDocument>)
+		{
+			return FDocumentJsonReader{}.Read(yyjson_doc_get_root(Doc.get()));
+		}
+		else
+		{
+			return FDocumentJsonReader{}.ReadElement<T>(yyjson_doc_get_root(Doc.get()));
+		}
+	}
+
+	std::expected<FEffectDocument, FDocumentError> ReadDocumentJson(const std::string& Bytes)
+	{
+		return ParseJson<FEffectDocument>(Bytes);
+	}
+}
+
+namespace GEE::Persistence
+{
+	std::expected<Core::FEffectLayer, FDocumentError> ReadLayerJson(const std::string& Bytes)
+	{
+		return Private::ParseJson<Core::FEffectLayer>(Bytes);
+	}
+
+	std::expected<Core::FEffectKey, FDocumentError> ReadKeyJson(const std::string& Bytes)
+	{
+		return Private::ParseJson<Core::FEffectKey>(Bytes);
 	}
 }

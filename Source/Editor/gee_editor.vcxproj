@@ -34,7 +34,7 @@
   </ItemDefinitionGroup>
   <ItemDefinitionGroup>
     <ClCompile>
-      <AdditionalIncludeDirectories>$(GeeRoot)Source\Core\Public;$(GeeRoot)Source\Persistence\Public;$(GeeRoot)Source\Editing\Public;$(GeeRoot)Source\Application\Public;$(QTDIR)\include;$(QTDIR)\include\QtWidgets;$(QTDIR)\include\QtCore;$(QTDIR)\include\QtGui;$(GeeRoot)Source\Simulation\Public;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(GeeRoot)Source\Core\Public;$(GeeRoot)Source\Persistence\Public;$(GeeRoot)Source\Editing\Public;$(GeeRoot)Source\Application\Public;$(QTDIR)\include;$(GeeRoot)Source\AI\Public;$(QTDIR)\include\QtNetwork;$(QTDIR)\include\QtWidgets;$(QTDIR)\include\QtCore;$(QTDIR)\include\QtGui;$(GeeRoot)Source\Simulation\Public;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <PreprocessorDefinitions Condition="'$(GeeSmoke)'=='true'">GEE_SMOKE;%(PreprocessorDefinitions)</PreprocessorDefinitions>
       <PreprocessorDefinitions>QT_NO_KEYWORDS;NOMINMAX;%(PreprocessorDefinitions)</PreprocessorDefinitions>
     </ClCompile>
@@ -42,11 +42,18 @@
       <SubSystem>Windows</SubSystem>
       <EntryPointSymbol>mainCRTStartup</EntryPointSymbol>
       <AdditionalLibraryDirectories>$(QTDIR)\lib;%(AdditionalLibraryDirectories)</AdditionalLibraryDirectories>
-      <AdditionalDependencies>Qt6Widgets$(QtSuffix).lib;Qt6Gui$(QtSuffix).lib;Qt6Core$(QtSuffix).lib;%(AdditionalDependencies)</AdditionalDependencies>
+      <AdditionalDependencies>Qt6Network$(QtSuffix).lib;Qt6Widgets$(QtSuffix).lib;Qt6Gui$(QtSuffix).lib;Qt6Core$(QtSuffix).lib;%(AdditionalDependencies)</AdditionalDependencies>
     </Link>
   </ItemDefinitionGroup>
   <ItemGroup>
     <ClCompile Include="Private\Editor.cpp" />
+    <ClCompile Include="Private\ProposalChannel.cpp" />
+    <ClInclude Include="Private\ProposalChannel.h" />
+    <ClCompile Include="..\AI\Private\McpConnection.cpp" />
+    <ClCompile Include="..\AI\Private\Bridge.cpp" />
+    <ClCompile Include="..\AI\Private\LocalModel.cpp" />
+    <ClInclude Include="..\AI\Public\McpConnection.h" />
+    <ClInclude Include="..\AI\Public\LocalModel.h" />
     <ClCompile Include="Private\CurveEditor.cpp" />
     <ClInclude Include="Private\CurveEditor.h" />
     <ClCompile Include="..\Rendering\Private\PreviewRenderer.cpp" />
@@ -89,9 +96,10 @@
   </Target>
   <Target Name="StageEditor" AfterTargets="Build">
     <ItemGroup>
-      <QtLibrary Include="$(QTDIR)\bin\Qt6Core$(QtSuffix).dll;$(QTDIR)\bin\Qt6Gui$(QtSuffix).dll;$(QTDIR)\bin\Qt6Widgets$(QtSuffix).dll" />
+      <QtLibrary Include="$(QTDIR)\bin\Qt6Network$(QtSuffix).dll;$(QTDIR)\bin\Qt6Core$(QtSuffix).dll;$(QTDIR)\bin\Qt6Gui$(QtSuffix).dll;$(QTDIR)\bin\Qt6Widgets$(QtSuffix).dll" />
       <QtPlatform Include="$(QTDIR)\plugins\platforms\qwindows$(QtSuffix).dll" />
     </ItemGroup>
+    <Copy SourceFiles="$(GeeRoot)docs\design\ai-editing\proposal.schema.json;$(GeeRoot)docs\design\effect-data\document.schema.json" DestinationFolder="$(OutDir)" SkipUnchangedFiles="true" />
     <Copy SourceFiles="@(QtLibrary);SolarBurst.gee.json" DestinationFolder="$(OutDir)" SkipUnchangedFiles="true" />
     <Copy SourceFiles="@(QtPlatform)" DestinationFolder="$(OutDir)platforms\" SkipUnchangedFiles="true" />
     <Copy SourceFiles="Localization\ja-JP.json;Localization\en-US.json" DestinationFolder="$(OutDir)Localization\" SkipUnchangedFiles="true" />

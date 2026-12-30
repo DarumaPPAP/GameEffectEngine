@@ -22,7 +22,8 @@ namespace GEE::Persistence::Private
 			{
 			}
 
-			yyjson_mut_val* WriteRoot(const FEffectDocument& Document)
+			template<typename T>
+			yyjson_mut_val* WriteRoot(const T& Document)
 			{
 				return Write(Document);
 			}
@@ -655,7 +656,8 @@ namespace GEE::Persistence::Private
 		};
 	}
 
-	std::expected<std::string, FDocumentError> WriteDocumentJson(const FEffectDocument& Document)
+	template<typename T>
+	static std::expected<std::string, FDocumentError> SerializeJson(const T& Document)
 	{
 		const FDocumentError Error{EDocumentError::InvalidDocument, "/", "JSONに変換できません"};
 		std::unique_ptr<yyjson_mut_doc, decltype(&yyjson_mut_doc_free)> Doc(yyjson_mut_doc_new(nullptr),
@@ -679,5 +681,23 @@ namespace GEE::Persistence::Private
 			return std::unexpected(Error);
 		}
 		return std::string(Output.get(), Length);
+	}
+
+	std::expected<std::string, FDocumentError> WriteDocumentJson(const FEffectDocument& Document)
+	{
+		return SerializeJson(Document);
+	}
+}
+
+namespace GEE::Persistence
+{
+	std::expected<std::string, FDocumentError> WriteLayerJson(const Core::FEffectLayer& Layer)
+	{
+		return Private::SerializeJson(Layer);
+	}
+
+	std::expected<std::string, FDocumentError> WriteTrackJson(const Core::FEffectTrack& Track)
+	{
+		return Private::SerializeJson(Track);
 	}
 }
