@@ -6,12 +6,16 @@ set "RUN=Results-%RANDOM%-%RANDOM%"
 mkdir "%RUN%" || exit /b 1
 copy /y Revision.txt "%RUN%\Revision.txt" >nul
 powershell.exe -NoProfile -Command "Get-CimInstance Win32_OperatingSystem | Select-Object Caption,Version,BuildNumber | Format-List; Get-CimInstance Win32_Processor | Select-Object Name | Format-List; Get-CimInstance Win32_VideoController | Select-Object Name,DriverVersion | Format-List" >"%RUN%\Machine.txt"
->"%RUN%\Metrics.csv" echo metric,path,mode,time_ns,metric_name,samples,median,p95
 set "RD=%ProgramFiles%\RenderDoc\renderdoccmd.exe"
 if not "%~1"=="" set "RD=%~f1"
 if defined GEE_UNATTENDED set "RD=%CD%\NoCapture"
 set "FAIL=0"
 for %%A in (D3D11 D3D12 Vulkan) do call :measure %%A
+call "%~dp0CollectMetrics.cmd" "%RUN%"
+if errorlevel 1 (
+    echo csv=incomplete>>"%RUN%\Status.txt"
+    set "FAIL=1"
+)
 echo Reopening D3D11...
 Rendering.exe D3D11 >"%RUN%\Reopen.log" 2>&1
 set "CODE=%errorlevel%"
@@ -38,7 +42,6 @@ Rendering.exe %1 --measure >"%RUN%\%1.log" 2>&1
 set "CODE=%errorlevel%"
 >>"%RUN%\Status.txt" echo measure_%1=%CODE%
 if not "%CODE%"=="0" set "FAIL=1"
-findstr /b /c:"metric," "%RUN%\%1.log" >>"%RUN%\Metrics.csv"
 exit /b 0
 
 :capture
