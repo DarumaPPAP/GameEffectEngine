@@ -1,5 +1,6 @@
 #include <QAction>
 #include <QComboBox>
+#include <QItemSelectionModel>
 #include <QKeyEvent>
 #include <QPainter>
 #include <QDockWidget>
@@ -7,6 +8,7 @@
 #include <QMouseEvent>
 #include <QRadioButton>
 #include <QDialog>
+#include <QDir>
 #include <QDialogButtonBox>
 #include <QTableWidget>
 #include <QTimer>
@@ -218,15 +220,16 @@ namespace GEE::Editor
 			return 67;
 		}
 		const bool bSaveEffects = QApplication::arguments().contains("--effects-save");
+		const bool bLoadArea = QApplication::arguments().contains("--area-load");
 		const bool bLoadEffects = QApplication::arguments().contains("--effects-load");
 		const bool bSaveWork = QApplication::arguments().contains("--work-save");
 		const bool bLoadWork = QApplication::arguments().contains("--work-load");
-		if (bSaveWork || bLoadWork || bSaveEffects || bLoadEffects)
+		if (bSaveWork || bLoadWork || bSaveEffects || bLoadEffects || bLoadArea)
 		{
 			// ドック寸法に依存せず、同じ投影条件で保存前後の全画素を照合する。
 			Canvas->setFixedSize(480, 270);
 		}
-		if (bLoadWork || bLoadEffects)
+		if (bLoadWork || bLoadEffects || bLoadArea)
 		{
 			QMenu* Menu = Window.findChild<QMenu*>("RecentMenu");
 			if (!Menu || Menu->actions().size() != 1)
@@ -236,6 +239,27 @@ namespace GEE::Editor
 			Menu->actions().first()->trigger();
 			Seek->setValue(500);
 			QApplication::processEvents();
+			if (bLoadArea)
+			{
+				const QImage Expected(Reference);
+				QComboBox* Image = Window.findChild<QComboBox*>("Image");
+				if (Expected.isNull() || !Image || Rows->rowCount() != 6 || Read() != Expected.convertToFormat(QImage::Format_RGBA8888))
+				{
+					return 100;
+				}
+				Rows->setCurrentCell(1, 0);
+				if (Image->currentIndex() != 1)
+				{
+					return 101;
+				}
+				Rows->setCurrentCell(3, 0);
+				if (Window.findChild<QDoubleSpinBox*>("shape.angle")->value() != 120 ||
+				    Window.findChild<QDoubleSpinBox*>("transform.rotation.x")->value() != -90)
+				{
+					return 102;
+				}
+				return Window.close() ? 0 : 103;
+			}
 			if (bLoadEffects)
 			{
 				const QImage Expected(Reference);
@@ -263,6 +287,29 @@ namespace GEE::Editor
 					return 83;
 				}
 				Rows->setCurrentCell(0, 0);
+				Rows->selectionModel()->select(Rows->model()->index(1, 0),
+				    QItemSelectionModel::Select | QItemSelectionModel::Rows);
+				QLineEdit* Common = Window.findChild<QLineEdit*>("common.surface.opacity");
+				if (!Common || Common->isEnabled() || Remove->isEnabled() || Halve->isEnabled())
+				{
+					return 105;
+				}
+				Rows->setCurrentCell(0, 0, QItemSelectionModel::ClearAndSelect | QItemSelectionModel::Rows);
+				Rows->selectionModel()->select(Rows->model()->index(2, 0),
+				    QItemSelectionModel::Select | QItemSelectionModel::Rows);
+				if (!Common->isEnabled())
+				{
+					return 106;
+				}
+				Common->setText("0.25");
+				Common->setModified(true);
+				Common->editingFinished();
+				if (Common->text() != "0.25" || Rows->selectionModel()->selectedRows().size() != 2)
+				{
+					return 107;
+				}
+				Undo->trigger();
+				Rows->setCurrentCell(0, 0, QItemSelectionModel::ClearAndSelect | QItemSelectionModel::Rows);
 				const QImage Original = Read();
 				Halve->click();
 				const QImage Candidate = Read();
@@ -342,8 +389,47 @@ namespace GEE::Editor
 				{
 					return 94;
 				}
+				Undo->trigger();
+				if (Read() != Arcs || !Capture(QApplication::applicationDirPath() + "/Area.png"))
+				{
+					return 96;
+				}
+				Library[5]->click();
+				QPushButton* Import = Window.findChild<QPushButton*>("Import");
+				QComboBox* Image = Window.findChild<QComboBox*>("Image");
+				const QImage Blank = Read();
+				QTemporaryDir Input;
+				const QString File = Input.filePath("test.png");
+				QImage Texture(4, 4, QImage::Format_RGBA8888);
+				Texture.fill(QColor("#2571e4"));
+				if (!Input.isValid() || !Import || !Image || Blank.isNull() || !Texture.save(File))
+				{
+					return 97;
+				}
+				QApplication::setAttribute(Qt::AA_DontUseNativeDialogs);
+				QTimer::singleShot(0, &Window, [File]()
+				{
+					QFileDialog* Dialog = qobject_cast<QFileDialog*>(QApplication::activeModalWidget());
+					if (Dialog)
+					{
+						Dialog->selectFile(File);
+						static_cast<QDialog*>(Dialog)->accept();
+					}
+				});
+				Import->click();
+				const QImage Textured = Read();
+				if (Textured.isNull() || Textured == Blank || Image->currentIndex() != 1)
+				{
+					return 98;
+				}
+				Undo->trigger();
+				if (Image->count() != 1 || Read() != Blank)
+				{
+					return 99;
+				}
+				Redo->trigger();
 				Save->trigger();
-				return Window.close() ? 0 : 95;
+				return Read() == Textured && Textured.save(Reference) && Window.close() ? 0 : 95;
 			}
 			if (Rows->rowCount() != 1 || Count->value() != 64 || Scale->value() != 0.125 || Red->value() != 0.25)
 			{
@@ -439,7 +525,12 @@ namespace GEE::Editor
 			return 21;
 		}
 		const QSize BeforeSave = Canvas->size();
-		const QString Path = bSaveEffects ? Directory + "/Effects.gee.json" : bSaveWork ? Directory + "/OneLayer.gee.json" : Temp.filePath("Empty.gee.json");
+		if (bSaveEffects && !QDir(Directory).mkpath("Effects"))
+		{
+			return 104;
+		}
+		const QString Path = bSaveEffects ? Directory + "/Effects/Effects.gee.json" :
+		    bSaveWork ? Directory + "/OneLayer.gee.json" : Temp.filePath("Empty.gee.json");
 		QApplication::setAttribute(Qt::AA_DontUseNativeDialogs);
 		QTimer::singleShot(0, &Window, [Path]()
 		{
@@ -482,7 +573,7 @@ namespace GEE::Editor
 			Count->setValue(24);
 			Seek->setValue(500);
 			const QImage Hit = Read();
-			if (Rows->rowCount() != 3 || Hit.isNull() || !Hit.save(Reference))
+			if (Rows->rowCount() != 3 || Hit.isNull() || !Hit.save(Reference) || !Capture(Directory + "/Hit.png"))
 			{
 				return 80;
 			}

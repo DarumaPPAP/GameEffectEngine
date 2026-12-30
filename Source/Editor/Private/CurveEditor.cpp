@@ -9,6 +9,10 @@
 #include <QLabel>
 #include <QMouseEvent>
 #include <QPainter>
+#include <QPolygonF>
+#include <QSizePolicy>
+#include <QKeySequence>
+#include <QShortcut>
 #include <QPushButton>
 #include <QVBoxLayout>
 #include <algorithm>
@@ -16,6 +20,7 @@
 #include <cmath>
 #include <functional>
 #include <limits>
+#include <variant>
 #include <vector>
 
 namespace GEE::Editor
@@ -30,7 +35,11 @@ namespace GEE::Editor
 		{
 		public:
 			std::vector<FEffectKey> Keys;
+			double Base = 0;
 			double Duration = 1;
+			QPointF Cursor;
+			bool bHasCursor = false;
+			bool bLife = false;
 			double Low = 0;
 			double High = 1;
 			std::function<void(int)> Select;
@@ -64,11 +73,15 @@ namespace GEE::Editor
 					Painter.drawLine(QLineF(P.x(), R.top(), P.x(), R.bottom()));
 					Painter.setPen(QColor("#bbc5d4"));
 					Painter.drawText(QPointF(4, P.y() + 4), QString::number(std::lerp(Low, High, T), 'g', 4));
-					Painter.drawText(QPointF(P.x() - 10, R.bottom() + 17), QString::number(T * Duration, 'g', 4));
+					Painter.drawText(QPointF(P.x() - 10, R.bottom() + 17), QString::number(T * Duration * (bLife ? 100. : 1.), 'g', 4));
 				}
-				if (Keys.empty())
+				if (bHasCursor)
 				{
-					return;
+					const QPointF P = Position(Cursor.x(), Cursor.y());
+					Painter.setPen(QPen(QColor("#f4aa50"), 1, Qt::DashLine));
+					Painter.drawLine(QLineF(P.x(), R.top(), P.x(), R.bottom()));
+					Painter.drawLine(QLineF(R.left(), P.y(), R.right(), P.y()));
+					Painter.drawEllipse(P, 7., 7.);
 				}
 				Painter.setRenderHint(QPainter::Antialiasing);
 				Painter.setPen(QPen(QColor("#62c6ff"), 2));
@@ -76,7 +89,7 @@ namespace GEE::Editor
 				for (int X = 0; X <= R.width(); ++X)
 				{
 					const double Time = Duration * X / R.width();
-					Curve.append(Position(Time, Simulation::Interpolate(Keys, Time)));
+					Curve.append(Position(Time, Keys.empty() ? Base : Simulation::Interpolate(Keys, Time)));
 				}
 				Painter.drawPolyline(Curve);
 				Painter.setBrush(QColor("#ffc572"));
@@ -103,10 +116,7 @@ namespace GEE::Editor
 				}
 				Select(-1);
 				const double T = std::clamp((Event->position().x() - Area().left()) / Area().width(), 0., 1.) * Duration;
-				if (!Keys.empty())
-				{
-					Move(T, Simulation::Interpolate(Keys, T));
-				}
+				Move(T, Keys.empty() ? Base : Simulation::Interpolate(Keys, T));
 			}
 
 			void mouseMoveEvent(QMouseEvent* Event) override
@@ -202,6 +212,11 @@ namespace GEE::Editor
 		};
 		QObject::connect(&Mode, &QComboBox::currentIndexChanged, &Dialog, UpdateHandles);
 		const double Base = std::get<double>(Property.Value);
+		Plot.Base = Base;
+		Plot.setFocusPolicy(Qt::StrongFocus);
+		QShortcut Delete(QKeySequence::Delete, &Plot);
+		Delete.setContext(Qt::WidgetShortcut);
+		QObject::connect(&Delete, &QShortcut::activated, &Remove, &QPushButton::click);
 		Plot.Low = std::min(0., Base);
 		Plot.High = std::max(1., Base);
 		for (const FEffectKey& Key : Plot.Keys)
@@ -219,9 +234,18 @@ namespace GEE::Editor
 			Selection.addItem(QString::number(Key.Time * (Axis.currentIndex() ? 100. : 1.), 'g', 10) +
 			                  (Axis.currentIndex() ? " %" : " s"));
 		}
+		const auto ShowCursor = [&]()
+		{
+			Plot.Cursor = QPointF(Time.value() / (Plot.bLife ? 100. : 1.), Value.value());
+			Plot.bHasCursor = true;
+			Plot.update();
+		};
+		QObject::connect(&Time, &QDoubleSpinBox::valueChanged, &Dialog, ShowCursor);
+		QObject::connect(&Value, &QDoubleSpinBox::valueChanged, &Dialog, ShowCursor);
 		const auto Load = [&]()
 		{
 			const bool bLife = Axis.currentIndex() == 1;
+			Plot.bLife = bLife;
 			Plot.Duration = bLife ? 1. : DurationSeconds;
 			Time.setMaximum(bLife ? 100. : DurationSeconds);
 			Time.setSuffix(bLife ? " %" : " s");
@@ -238,7 +262,7 @@ namespace GEE::Editor
 			}
 			Remove.setEnabled(Key != nullptr);
 			UpdateHandles();
-			Plot.update();
+			ShowCursor();
 		};
 		QObject::connect(&Axis, &QComboBox::currentIndexChanged, &Dialog, Load);
 		QObject::connect(&Selection, &QComboBox::currentIndexChanged, &Dialog, Load);
@@ -276,16 +300,16 @@ namespace GEE::Editor
 			else
 			{
 				Key.KeyId.Value = "new";
+				while (std::ranges::contains(Plot.Keys, Key.KeyId, &FEffectKey::KeyId))
+				{
+					Key.KeyId.Value += "x";
+				}
 				for (const FEffectKey& Other : Plot.Keys)
 				{
 					if (std::round(Other.Time * 1e9) == std::round(Key.Time * 1e9))
 					{
 						Key.KeyId = Other.KeyId;
 						break;
-					}
-					if (Other.KeyId == Key.KeyId)
-					{
-						Key.KeyId.Value += "x";
 					}
 				}
 			}

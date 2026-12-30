@@ -13,6 +13,8 @@
 #include "TimeRuler.h"
 #include <QActionGroup>
 #include <QInputMethodEvent>
+#include <QItemSelectionModel>
+#include <QModelIndex>
 #include <QKeyEvent>
 #include <limits>
 #include <QPointer>
@@ -282,7 +284,16 @@ namespace GEE::Editor
 				Redo->setObjectName("Redo");
 				Edit->addSeparator();
 				Duplicate = BindText(Edit->addAction(QString(), this, [this]() { ApplyCommand(FDuplicate{}); }), "Duplicate");
-				Remove = BindText(Edit->addAction(QString(), this, [this]() { ApplyCommand(FRemove{Target()}); }), "Remove");
+				Remove = BindText(Edit->addAction(QString()), "Remove");
+				connect(Remove, &QAction::triggered, this, [this]()
+				{
+					std::vector<FCommand> Commands;
+					for (const FLayerId& Id : Session->Scope().Selection)
+					{
+						Commands.emplace_back(FRemove{Id});
+					}
+					Finish(Session->Edit(Commands));
+				});
 				Up = BindText(Edit->addAction(QString(), this, [this]() { MoveLayer(-1); }), "MoveUp");
 				Down = BindText(Edit->addAction(QString(), this, [this]() { MoveLayer(1); }), "MoveDown");
 				for (QAction* Action : {Duplicate, Remove, Up, Down})
@@ -614,6 +625,7 @@ namespace GEE::Editor
 				connect(Load, &QPushButton::clicked, this, &FEditor::Open);
 				connect(Write, &QPushButton::clicked, this, [this]() { Save(false); });
 				Project->addStretch();
+				Project->parentWidget()->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Maximum);
 				QVBoxLayout* Library = new QVBoxLayout(Panel("Library", Qt::LeftDockWidgetArea, 220));
 				Search->setObjectName("PresetSearch");
 				Library->addWidget(BindText(Search, "Search", "placeholderText"));
@@ -626,6 +638,7 @@ namespace GEE::Editor
 				QVBoxLayout* List = new QVBoxLayout(Body);
 				List->setContentsMargins(0, 0, 0, 0);
 				List->setSpacing(3);
+				Scroll->setMinimumHeight(190);
 				Library->addWidget(Scroll, 1);
 				for (const FEffectLayer& Layer : Presets)
 				{
@@ -635,7 +648,7 @@ namespace GEE::Editor
 					BindText(Add, Id == "sparks" ? "Sparks" : Id == "ring" ? "Ring" : Id == "flash" ? "Flash" :
 					    Id == "sector" ? "Sector" : Id == "arcs" ? "Arcs" : Id == "plane" ? "Plane" : Id == "line" ? "Line" : "Polyline");
 					Add->setIcon(PresetIcon(Layer));
-					Add->setIconSize(QSize(28, 28));
+					Add->setIconSize(QSize(24, 24));
 					PresetButtons.append(Add);
 					List->addWidget(Add);
 					connect(Add, &QPushButton::clicked, this, [this, &Layer]()
@@ -674,7 +687,7 @@ namespace GEE::Editor
 				connect(Curve, &QPushButton::clicked, this, [this]()
 				{
 					Stop();
-					const FEffectLayer& Layer = Document().Layers.at(static_cast<std::size_t>(Rows->currentRow()));
+					const FEffectLayer& Layer = *std::ranges::find(Document().Layers, Target(), &FEffectLayer::LayerId);
 					const std::vector<FProperty> Items = Properties(Layer, Session->Scope());
 					const std::string Id = Attribute->currentData().toString().toStdString();
 					const auto Found = std::ranges::find(Items, Id, &FProperty::Id);
@@ -880,7 +893,15 @@ namespace GEE::Editor
 					const QImage Source = Reader.read();
 					if (Source.isNull())
 					{
-						Missing.append(QString::fromStdString(Asset.AssetId.Value));
+						QStringList Users;
+						for (const FEffectLayer& Layer : Document().Layers)
+						{
+							if (Layer.Surface.ImageId == Asset.AssetId)
+							{
+								Users.append(QString::fromStdString(Layer.Name));
+							}
+						}
+						Missing.append(QString::fromStdString(Asset.AssetId.Value) + "  " + Users.join(", "));
 					}
 					else
 					{
@@ -896,7 +917,7 @@ namespace GEE::Editor
 			void ShowNodes()
 			{
 				Stop();
-				const FEffectLayer& Layer = Document().Layers.at(static_cast<std::size_t>(Rows->currentRow()));
+				const FEffectLayer& Layer = *std::ranges::find(Document().Layers, Target(), &FEffectLayer::LayerId);
 				const FBurstEmission* Burst = std::get_if<FBurstEmission>(&Layer.Emission);
 				const FArcShape* Arc = std::get_if<FArcShape>(&Layer.Shape);
 				const FLineShape* Line = std::get_if<FLineShape>(&Layer.Shape);
@@ -930,6 +951,80 @@ namespace GEE::Editor
 				ApplyCommand(FMove{Target(), static_cast<std::size_t>(Rows->currentRow() + Offset)});
 			}
 
+			void BuildMultiple()
+			{
+				QScrollArea* Scroll = new QScrollArea;
+				Scroll->setWidgetResizable(true);
+				QWidget* Body = new QWidget;
+				QFormLayout* Form = new QFormLayout(Body);
+				Scroll->setWidget(Body);
+				ControlPages->addWidget(Scroll);
+				Form->addRow(BindText(new QLabel, "CommonValues"));
+				const auto Common = [&](const char* Id, const QString& Label)
+				{
+					QLineEdit* Field = BindText(new QLineEdit, "Mixed", "placeholderText");
+					Field->setObjectName("common." + QString(Id));
+					Form->addRow(BindText(new QLabel, Label), Field);
+					CommonFields.push_back({Id, Field});
+					connect(Field, &QLineEdit::editingFinished, this, [this, Field, Id]()
+					{
+						if (!Field->isModified())
+						{
+							return;
+						}
+						Field->setModified(false);
+						bool bValid = false;
+						const double Value = Field->text().toDouble(&bValid);
+						if (!bValid)
+						{
+							Status("EditError");
+							Inspect();
+							return;
+						}
+						std::vector<FCommand> Commands;
+						for (const FLayerId& TargetId : Session->Scope().Selection)
+						{
+							Commands.emplace_back(FSet{TargetId, Id, "ratio", Value});
+						}
+						Finish(Session->Edit(Commands));
+					});
+				};
+				Common("surface.opacity", "Opacity");
+				Common("surface.emission", "Intensity");
+				Common("surface.color.r", "Red");
+				Common("surface.color.g", "Green");
+				Common("surface.color.b", "Blue");
+				Common("transform.scale.x", "ScaleX");
+				Common("transform.scale.y", "ScaleY");
+				Common("transform.scale.z", "ScaleZ");
+			}
+
+			void InspectMultiple(bool bLocked)
+			{
+				for (const FCommon& Row : CommonFields)
+				{
+					std::optional<double> Shared;
+					for (const FEffectLayer& Layer : Document().Layers)
+					{
+						if (!std::ranges::contains(Session->Scope().Selection, Layer.LayerId))
+						{
+							continue;
+						}
+						const std::vector<FProperty> Items = Properties(Layer, Session->Scope());
+						const auto Found = std::ranges::find(Items, Row.Id, &FProperty::Id);
+						const double Value = std::get<double>(Found->Value);
+						if (Shared && *Shared != Value)
+						{
+							Shared.reset();
+							break;
+						}
+						Shared = Value;
+					}
+					Row.Field->setEnabled(!bLocked);
+					Row.Field->setText(Shared ? QString::number(*Shared, 'g', 15) : QString());
+				}
+			}
+
 			void BuildControls()
 			{
 				QWidget* Controls = Panel("Controls", Qt::RightDockWidgetArea, 282);
@@ -944,6 +1039,7 @@ namespace GEE::Editor
 				Scroll->setFrameShape(QFrame::NoFrame);
 				Scroll->setWidgetResizable(true);
 				ControlPages->addWidget(Scroll);
+				BuildMultiple();
 				QWidget* Body = new QWidget;
 				Scroll->setWidget(Body);
 				QFormLayout* Form = new QFormLayout(Body);
@@ -1104,14 +1200,32 @@ namespace GEE::Editor
 				Ruler->addSpacing(Rows->verticalScrollBar()->sizeHint().width());
 				Rows->horizontalHeader()->setStretchLastSection(true);
 				Rows->setSelectionBehavior(QAbstractItemView::SelectRows);
-				Rows->setSelectionMode(QAbstractItemView::SingleSelection);
+				Rows->setSelectionMode(QAbstractItemView::ExtendedSelection);
 				Rows->setEditTriggers(QAbstractItemView::NoEditTriggers);
 				Rows->setShowGrid(false);
 				Bars = new FBar(Rows);
 				Rows->setItemDelegateForColumn(1, Bars);
-				connect(Rows, &QTableWidget::currentCellChanged, this, [this](int Row)
+				connect(Rows, &QTableWidget::itemSelectionChanged, this, [this]()
 				{
-					if (Row >= 0 && Session->Select({Document().Layers.at(static_cast<std::size_t>(Row)).LayerId}))
+					std::vector<FLayerId> Targets;
+					std::optional<FLayerId> Primary;
+					for (const QModelIndex& Index : Rows->selectionModel()->selectedRows())
+					{
+						const FLayerId& Id = Document().Layers.at(static_cast<std::size_t>(Index.row())).LayerId;
+						if (Index.row() == Rows->currentRow())
+						{
+							Primary = Id;
+						}
+						else
+						{
+							Targets.push_back(Id);
+						}
+					}
+					if (Primary)
+					{
+						Targets.push_back(*Primary);
+					}
+					if (Session->Select(std::move(Targets)))
 					{
 						Inspect();
 						ShowDocument();
@@ -1196,6 +1310,11 @@ namespace GEE::Editor
 					}
 					Bar->setData(Qt::UserRole + 3, Keys);
 					Rows->setItem(Row, 1, Bar);
+					if (std::ranges::contains(Scope.Selection, Layer.LayerId))
+					{
+						Rows->selectionModel()->select(Rows->model()->index(Row, 0),
+						    QItemSelectionModel::Select | QItemSelectionModel::Rows);
+					}
 					if (Layer.LayerId == Id)
 					{
 						Selected = Row;
@@ -1203,7 +1322,7 @@ namespace GEE::Editor
 				}
 				if (Selected >= 0)
 				{
-					Rows->setCurrentCell(Selected, 0);
+					Rows->setCurrentCell(Selected, 0, QItemSelectionModel::NoUpdate);
 				}
 				Inspect();
 				ShowDocument();
@@ -1211,18 +1330,31 @@ namespace GEE::Editor
 
 			void Inspect()
 			{
-				const bool bSelected = Rows->currentRow() >= 0;
-				ControlPages->setCurrentIndex(bSelected ? 1 : 0);
-				const bool bLocked = std::ranges::contains(Session->Scope().Locks, FLock{Target(), {}});
+				const FScope Scope = Session->Scope();
+				const bool bSelected = !Scope.Selection.empty();
+				const bool bMultiple = Scope.Selection.size() > 1;
+				const bool bLocked = std::ranges::any_of(Scope.Locks, [&](const FLock& Lock)
+				{
+					return Lock.Property.empty() && std::ranges::contains(Scope.Selection, Lock.Target);
+				});
+				ControlPages->setCurrentIndex(bMultiple ? 2 : bSelected ? 1 : 0);
 				Duplicate->setEnabled(bSelected);
 				Remove->setEnabled(bSelected && !bLocked);
-				Up->setEnabled(bSelected && !bLocked && Rows->currentRow() > 0);
-				Down->setEnabled(bSelected && !bLocked && Rows->currentRow() + 1 < Rows->rowCount());
+				Up->setEnabled(!bMultiple && bSelected && !bLocked && Rows->currentRow() > 0);
+				Down->setEnabled(!bMultiple && bSelected && !bLocked && Rows->currentRow() + 1 < Rows->rowCount());
+				if (bMultiple)
+				{
+					InspectMultiple(bLocked);
+					Count->setEnabled(false);
+					UpdateProposal();
+					return;
+				}
 				Locked->setChecked(bLocked);
 				Locked->setEnabled(bSelected);
 				Visible->setEnabled(bSelected && !bLocked);
 				Name->setEnabled(bSelected && !bLocked);
-				const FEffectLayer* Layer = bSelected ? &Document().Layers.at(static_cast<std::size_t>(Rows->currentRow())) : nullptr;
+				const auto Selected = std::ranges::find(Document().Layers, Target(), &FEffectLayer::LayerId);
+				const FEffectLayer* Layer = Selected == Document().Layers.end() ? nullptr : &*Selected;
 				if (Layer)
 				{
 					InspectDetails(*Layer, bLocked);
@@ -1257,7 +1389,7 @@ namespace GEE::Editor
 				Halve->setVisible(!bPending);
 				Compare->setVisible(bPending);
 				Compare->setText(Strings.Text(bOriginal ? "Candidate" : "Compare"));
-				if (Rows->currentRow() < 0)
+				if (Session->Scope().Selection.size() != 1)
 				{
 					Proposal->setText(Strings.Text("Idle"));
 				}
@@ -1380,6 +1512,7 @@ namespace GEE::Editor
 				if (!Path.isEmpty())
 				{
 					bNeedsPath = false;
+					LoadImages();
 					Remember(Path);
 				}
 				Refresh();
@@ -1609,6 +1742,12 @@ namespace GEE::Editor
 				QDoubleSpinBox* Field;
 				QLabel* Label;
 			};
+			struct FCommon
+			{
+				const char* Id;
+				QLineEdit* Field;
+			};
+			std::vector<FCommon> CommonFields;
 			std::vector<FNumber> Numbers;
 			QFormLayout* Details = nullptr;
 			QAction* Duplicate = nullptr;
@@ -1705,7 +1844,8 @@ int main(int Count, char** Arguments)
 	if (App.arguments().contains("--smoke-test"))
 	{
 		App.setApplicationName("GameEffectEngineSmoke");
-		if (!App.arguments().contains("--work-load") && !App.arguments().contains("--effects-load"))
+		if (!App.arguments().contains("--work-load") && !App.arguments().contains("--effects-load") &&
+		    !App.arguments().contains("--area-load"))
 		{
 			QSettings().remove("RecentProjects");
 		}

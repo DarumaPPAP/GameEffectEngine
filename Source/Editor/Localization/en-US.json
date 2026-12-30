@@ -166,5 +166,7 @@
   "Rate": "Continuous",
   "Update": "Update",
   "TrackInfo": "%1 curves\nSpin Z %2°/s",
-  "Output": "Output"
+  "Output": "Output",
+  "CommonValues": "Shared base values",
+  "Mixed": "Mixed"
 }

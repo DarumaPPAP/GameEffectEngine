@@ -38,7 +38,6 @@ namespace GEE::Simulation::Private
 		}
 		return Result;
 	}
-
 }
 
 namespace GEE::Simulation

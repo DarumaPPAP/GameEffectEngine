@@ -1,5 +1,5 @@
 #pragma once
-#include "EditSession.h"
+#include "Edit.h"
 #include <QString>
 #include <optional>
 

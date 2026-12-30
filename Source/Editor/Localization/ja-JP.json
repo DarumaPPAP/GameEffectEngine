@@ -166,5 +166,7 @@
   "Rate": "連続",
   "Update": "更新",
   "TrackInfo": "カーブ %1 本\n自転 Z %2°/秒",
-  "Output": "出力"
+  "Output": "出力",
+  "CommonValues": "共通の基準値",
+  "Mixed": "混在"
 }
