@@ -11,6 +11,9 @@
 
 namespace GEE::Simulation
 {
+	/** 時刻昇順の空でないキー列を評価する。Time はキーと同じ単位で渡す。 */
+	double Interpolate(std::span<const Core::FEffectKey> Keys, double Time);
+
 	/** XYZ または線形 RGB の3成分。 */
 	using FVector = std::array<double, 3>;
 

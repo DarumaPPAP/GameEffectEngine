@@ -120,3 +120,21 @@ namespace GEE::Persistence::Private
 		return Missing;
 	}
 }
+
+namespace GEE::Persistence
+{
+	bool CopyImage(const std::filesystem::path& Source, const std::filesystem::path& Directory,
+	               const Core::FEffectAsset& Asset)
+	{
+		const std::filesystem::path Folder = Directory / L"assets";
+		std::error_code Error;
+		std::filesystem::create_directory(Folder, Error);
+		if (Error || !Private::IsPresent(Folder, true).value_or(false))
+		{
+			return false;
+		}
+		const std::filesystem::path Destination = Directory / Asset.RelativePath;
+		return Destination.parent_path() == Folder &&
+		       std::filesystem::copy_file(Source, Destination, std::filesystem::copy_options::none, Error);
+	}
+}

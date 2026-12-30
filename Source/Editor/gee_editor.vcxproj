@@ -47,6 +47,8 @@
   </ItemDefinitionGroup>
   <ItemGroup>
     <ClCompile Include="Private\Editor.cpp" />
+    <ClCompile Include="Private\CurveEditor.cpp" />
+    <ClInclude Include="Private\CurveEditor.h" />
     <ClCompile Include="..\Rendering\Private\PreviewRenderer.cpp" />
     <ClCompile Include="Private\ProjectSetup.cpp" />
     <ClInclude Include="Private\ProjectSetup.h" />

@@ -59,6 +59,17 @@ namespace GEE::Editing
 
 		void Replay(FEffectDocument& Document, const FChanges& Changes, bool bUndo)
 		{
+			if (Changes.ImportedImage)
+			{
+				if (bUndo)
+				{
+					Document.Assets.pop_back();
+				}
+				else
+				{
+					Document.Assets.push_back(*Changes.ImportedImage);
+				}
+			}
 			std::vector<FEffectLayer>& Layers = Document.Layers;
 			const auto Find = [&](const FLayerId& Id) -> FEffectLayer&
 			{

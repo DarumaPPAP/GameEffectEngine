@@ -22,6 +22,10 @@ namespace GEE::Application
 		FEditSession& operator=(const FEditSession&) = delete;
 		/** 確定済みの作品だけを返す。 */
 		const Core::FEffectDocument& Document() const;
+		/** 読込または保存した作品のパス。未保存なら空。 */
+		const std::filesystem::path& FilePath() const;
+		/** 検査済みの PNG を素材として登録し、選択層への割当と合わせて一度で取り消せるようにする。 */
+		[[nodiscard]] Editing::FEditResult ImportImage(Core::FEffectAsset Asset, const std::filesystem::path& Source);
 		/** Undo と Redo でも増える版。 */
 		std::uint64_t Revision() const;
 		/** 取り消せる履歴の件数。 */

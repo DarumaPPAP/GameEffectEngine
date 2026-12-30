@@ -1,4 +1,9 @@
+#include "../../Source/Editor/Private/CurveEditor.h"
+#include "../../Source/Editor/Private/Localization.h"
+#include <QTextStream>
 #include <QAction>
+#include <QComboBox>
+#include <QItemSelectionModel>
 #include <QKeyEvent>
 #include <QPainter>
 #include <QDockWidget>
@@ -6,6 +11,7 @@
 #include <QMouseEvent>
 #include <QRadioButton>
 #include <QDialog>
+#include <QDir>
 #include <QDialogButtonBox>
 #include <QTableWidget>
 #include <QTimer>
@@ -194,17 +200,27 @@ namespace GEE::Editor
 				return 49;
 			}
 			Perspective->click();
-			Window.resize(1100, 740);
+			// 最小化からの復帰サイズはデスクトップの作業領域にも依存する。
+			Window.resize(Window.width() == 1100 ? 1440 : 1100, 740);
 			Dock->setFloating(true);
 			Dock->hide();
 			QApplication::processEvents();
 			Dock->setFloating(false);
 			Dock->show();
+			QApplication::sync();
 			QApplication::processEvents();
 			const QImage Resized = Read();
-			if (Resized.isNull() || Resized.size() == Before.size())
+			if (Resized.isNull())
+			{
+				return 110 + View->property("RenderStatus").toInt();
+			}
+			if (Resized.size() == Before.size())
 			{
 				return 50;
+			}
+			if (Resized.size() != View->size() * View->devicePixelRatioF())
+			{
+				return 115;
 			}
 			NextApi->trigger();
 			return QSettings().value("PreviewApi").toString() == NextApi->objectName().mid(3) && Seek->value() == 4700 ? 0 : 51;
@@ -216,23 +232,329 @@ namespace GEE::Editor
 		{
 			return 67;
 		}
+		const bool bSaveEffects = QApplication::arguments().contains("--effects-save");
+		const bool bLoadArea = QApplication::arguments().contains("--area-load");
+		const bool bLoadEffects = QApplication::arguments().contains("--effects-load");
 		const bool bSaveWork = QApplication::arguments().contains("--work-save");
 		const bool bLoadWork = QApplication::arguments().contains("--work-load");
-		if (bSaveWork || bLoadWork)
+		if (bSaveWork || bLoadWork || bSaveEffects || bLoadEffects || bLoadArea)
 		{
 			// ドック寸法に依存せず、同じ投影条件で保存前後の全画素を照合する。
 			Canvas->setFixedSize(480, 270);
 		}
-		if (bLoadWork)
+		if (bLoadWork || bLoadEffects || bLoadArea)
 		{
 			QMenu* Menu = Window.findChild<QMenu*>("RecentMenu");
-			if (!Menu || Menu->actions().size() != 1)
+			if (!Menu || Menu->actions().size() != (bLoadArea ? 2 : 1))
 			{
 				return 68;
 			}
 			Menu->actions().first()->trigger();
 			Seek->setValue(500);
 			QApplication::processEvents();
+			if (bLoadArea)
+			{
+				const QImage Expected(Reference);
+				QComboBox* Image = Window.findChild<QComboBox*>("Image");
+				if (Expected.isNull() || !Image || Rows->rowCount() != 6 || Read() != Expected.convertToFormat(QImage::Format_RGBA8888))
+				{
+					return 100;
+				}
+				Rows->setCurrentCell(1, 0);
+				if (Image->currentIndex() != 1)
+				{
+					return 101;
+				}
+				Rows->setCurrentCell(3, 0);
+				if (Window.findChild<QDoubleSpinBox*>("shape.angle")->value() != 120 ||
+				    Window.findChild<QDoubleSpinBox*>("transform.rotation.x")->value() != -90)
+				{
+					return 102;
+				}
+				QFile Report(QApplication::applicationDirPath() + "/M4.txt");
+				if (!Report.open(QIODevice::ReadOnly))
+				{
+					return 120;
+				}
+				const QByteArray Results = Report.readAll();
+				if (!Window.close())
+				{
+					return 103;
+				}
+				// 再起動後の画像照合まで済ませてから失敗項目を返す。
+				return Results.contains("FAIL") ? 121 : 0;
+			}
+			if (bLoadEffects)
+			{
+				const QImage Expected(Reference);
+				QDoubleSpinBox* Radius = Window.findChild<QDoubleSpinBox*>("shape.radius");
+				QDoubleSpinBox* Start = Window.findChild<QDoubleSpinBox*>("start");
+				QDoubleSpinBox* Angle = Window.findChild<QDoubleSpinBox*>("shape.angle");
+				QPushButton* Compare = Window.findChild<QPushButton*>("Compare");
+				QPushButton* Discard = Window.findChild<QPushButton*>("Discard");
+				QPushButton* Curve = Window.findChild<QPushButton*>("Curve");
+				QAction* Duplicate = Window.findChild<QAction*>("Duplicate");
+				QAction* Remove = Window.findChild<QAction*>("Remove");
+				const QList<QPushButton*> Library = Window.findChildren<QPushButton*>("Preset");
+				if (Rows->rowCount() != 3 || Count->value() != 24 || !Radius || !Start || !Angle || !Compare ||
+				    !Discard || !Curve || !Duplicate || !Remove || Library.size() < 8 || Expected.isNull() ||
+				    Read() != Expected.convertToFormat(QImage::Format_RGBA8888))
+				{
+					return 82;
+				}
+				Rows->setCurrentCell(1, 0);
+				Lock->click();
+				const double RingRadius = Radius->value();
+				const double RingTime = Start->value();
+				if (Remove->isEnabled() || Radius->isEnabled())
+				{
+					return 83;
+				}
+				Rows->setCurrentCell(0, 0);
+				Rows->selectionModel()->select(Rows->model()->index(1, 0),
+				    QItemSelectionModel::Select | QItemSelectionModel::Rows);
+				QLineEdit* Common = Window.findChild<QLineEdit*>("common.surface.opacity");
+				if (!Common || Common->isEnabled() || Remove->isEnabled() || Halve->isEnabled())
+				{
+					return 105;
+				}
+				Rows->setCurrentCell(0, 0, QItemSelectionModel::ClearAndSelect | QItemSelectionModel::Rows);
+				Rows->selectionModel()->select(Rows->model()->index(2, 0),
+				    QItemSelectionModel::Select | QItemSelectionModel::Rows);
+				if (!Common->isEnabled())
+				{
+					return 106;
+				}
+				Common->setText("0.25");
+				Common->setModified(true);
+				Common->editingFinished();
+				if (Common->text() != "0.25" || Rows->selectionModel()->selectedRows().size() != 2)
+				{
+					return 107;
+				}
+				Undo->trigger();
+				Rows->setCurrentCell(0, 0, QItemSelectionModel::ClearAndSelect | QItemSelectionModel::Rows);
+				const QImage Original = Read();
+				Halve->click();
+				const QImage Candidate = Read();
+				Compare->click();
+				if (Original.isNull() || Candidate.isNull() || Candidate == Original || Read() != Original)
+				{
+					return 84;
+				}
+				Discard->click();
+				if (Count->value() != 24 || Accept->isEnabled() || Read() != Original)
+				{
+					return 85;
+				}
+				Halve->click();
+				Count->setValue(20);
+				if (Accept->isEnabled() || Count->value() != 20)
+				{
+					return 86;
+				}
+				Undo->trigger();
+				Halve->click();
+				Accept->click();
+				if (Count->value() != 12 || Read() != Candidate)
+				{
+					return 87;
+				}
+				Undo->trigger();
+				if (Count->value() != 24 || Read() != Original)
+				{
+					return 88;
+				}
+				Redo->trigger();
+				Rows->setCurrentCell(1, 0);
+				if (!Lock->isChecked() || Radius->value() != RingRadius || Start->value() != RingTime)
+				{
+					return 89;
+				}
+				Library[3]->click();
+				const QImage Quarter = Read();
+				Angle->setValue(120);
+				const QImage Third = Read();
+				if (Quarter.isNull() || Third.isNull() || Third == Quarter || Angle->value() != 120)
+				{
+					return 90;
+				}
+				Duplicate->trigger();
+				Remove->trigger();
+				if (Rows->rowCount() != 4 || Rows->currentRow() >= 0)
+				{
+					return 91;
+				}
+				Rows->setCurrentCell(1, 0);
+				QTimer::singleShot(0, &Window, []()
+				{
+					QDialog* Dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+					if (Dialog)
+					{
+						Dialog->findChild<QDoubleSpinBox*>("KeyValue")->setValue(.2);
+						Dialog->findChild<QComboBox*>("Interpolation")->setCurrentIndex(2);
+						Dialog->findChild<QPushButton*>("ApplyKey")->click();
+					}
+				});
+				Curve->click();
+				if (Read() == Third)
+				{
+					return 92;
+				}
+				QString Results;
+				QTextStream Log(&Results);
+				const auto Check = [&](const QString& Name, bool bPassed)
+				{
+					Log << Name << (bPassed ? " PASS\n" : " FAIL\n");
+				};
+				// 無変更の確定後も一度の Undo でキー追加前に戻る。
+				QTimer::singleShot(0, &Window, []()
+				{
+					QApplication::activeModalWidget()->findChild<QPushButton*>("ApplyKey")->click();
+				});
+				Curve->click();
+				Undo->trigger();
+				const bool bSingleUndo = Read() == Third;
+				Check("SingleUndo", bSingleUndo);
+				if (!bSingleUndo)
+				{
+					Undo->trigger();
+				}
+				// 表示桁数より精密なキーを使い、確定した命令の全フィールドを照合する。
+				using namespace Core;
+				using namespace Editing;
+				FLocalization Strings;
+				FEffectLayer Layer;
+				Layer.LayerId.Value = "sample";
+				FEffectKey OriginalKey{{"a"}, 0., .123456789123, EInterpolationMode::Bezier, {}};
+				OriginalKey.Handles.emplace()[0] = {.25, .9123456789};
+				(*OriginalKey.Handles)[1] = {.75, 1.};
+				Layer.Tracks.push_back({"surface.opacity", ETimeAxis::Seconds,
+				    {OriginalKey, FEffectKey{{"b"}, 1., 1., EInterpolationMode::Linear, {}}}});
+				const FProperty Property{"surface.opacity", "ratio", FValue{1.}, 0., 1.};
+				for (int Case = 0; Case < 3; ++Case)
+				{
+					QTimer::singleShot(0, &Window, [Case]()
+					{
+						QWidget* Dialog = QApplication::activeModalWidget();
+						if (Case == 1)
+						{
+							Dialog->findChild<QComboBox*>("KeySelection")->setCurrentIndex(1);
+						}
+						if (Case == 2)
+						{
+							Dialog->findChild<QDoubleSpinBox*>("KeyValue")->setValue(.5);
+						}
+						Dialog->findChild<QPushButton*>("ApplyKey")->click();
+					});
+					const std::optional<FCommand> Command = EditCurve(&Window, Strings, Layer, Property, "Opacity", 0., 2.);
+					FEffectKey Wanted = OriginalKey;
+					if (Case == 2)
+					{
+						Wanted.Value = .5;
+					}
+					const FPutKey* Put = Command ? std::get_if<FPutKey>(&*Command) : nullptr;
+					if (Put)
+					{
+						Log << "mode=" << static_cast<int>(Put->Key.Interpolation) << " handles="
+						    << Put->Key.Handles.has_value() << " value=" << QString::number(Put->Key.Value, 'g', 16) << " ";
+					}
+					Check(Case == 0 ? "SameTime" : Case == 1 ? "Precision" : "ValueOnly",
+					      Put ? Put->Key == Wanted : !Command && Case != 2);
+				}
+				if (Read() != Third)
+				{
+					return 93;
+				}
+				Library[4]->click();
+				const QImage Arcs = Read();
+				Window.findChild<QDoubleSpinBox*>("shape.copies")->setValue(1);
+				if (Arcs.isNull() || Arcs == Read())
+				{
+					return 94;
+				}
+				Undo->trigger();
+				if (Read() != Arcs || !Capture(QApplication::applicationDirPath() + "/Area.png"))
+				{
+					return 96;
+				}
+				Library[5]->click();
+				QPushButton* Import = Window.findChild<QPushButton*>("Import");
+				QComboBox* Image = Window.findChild<QComboBox*>("Image");
+				const QImage Blank = Read();
+				QTemporaryDir Input;
+				const QString File = Input.filePath("test.png");
+				QImage Texture(4, 4, QImage::Format_RGBA8888);
+				Texture.fill(QColor("#2571e4"));
+				if (!Input.isValid() || !Import || !Image || Blank.isNull() || !Texture.save(File))
+				{
+					return 97;
+				}
+				QApplication::setAttribute(Qt::AA_DontUseNativeDialogs);
+				QTimer::singleShot(0, &Window, [File]()
+				{
+					QFileDialog* Dialog = qobject_cast<QFileDialog*>(QApplication::activeModalWidget());
+					if (Dialog)
+					{
+						Dialog->selectFile(File);
+						static_cast<QDialog*>(Dialog)->accept();
+					}
+				});
+				Import->click();
+				const QImage Textured = Read();
+				if (Textured.isNull() || Textured == Blank || Image->currentIndex() != 1)
+				{
+					return 98;
+				}
+				Undo->trigger();
+				if (Image->count() != 1 || Read() != Blank)
+				{
+					return 99;
+				}
+				Redo->trigger();
+				if (Read() != Textured)
+				{
+					return 95;
+				}
+				Undo->trigger();
+				const QString Root = QApplication::applicationDirPath();
+				const QString Alternate = Root + "/Effects/Second.gee.json";
+				QTimer::singleShot(0, &Window, [Alternate]()
+				{
+					QFileDialog* Dialog = qobject_cast<QFileDialog*>(QApplication::activeModalWidget());
+					if (Dialog)
+					{
+						Dialog->selectFile(Alternate);
+						static_cast<QDialog*>(Dialog)->accept();
+					}
+				});
+				for (QAction* Action : Window.findChildren<QAction*>())
+				{
+					if (Action->shortcut() == QKeySequence(QKeySequence::SaveAs))
+					{
+						Action->trigger();
+						break;
+					}
+				}
+				if (!QFileInfo::exists(Alternate) || !Redo->isEnabled())
+				{
+					return 122;
+				}
+				Redo->trigger();
+				const QImage Restored = Read();
+				Check("ImageAssignment", Image->currentIndex() == 1);
+				Check("PixelsAfterRedo", Restored == Textured);
+				Save->trigger();
+				Check("PixelsAfterSave", Read() == Textured);
+				QFile Report(Root + "/M4.txt");
+				Log.flush();
+				if (!Report.open(QIODevice::WriteOnly) || Report.write(Results.toUtf8()) != Results.size() ||
+				    !Textured.save(Root + "/Before.png") || !Restored.save(Root + "/After.png"))
+				{
+					return 123;
+				}
+				return Textured.save(Reference) && Window.close() ? 0 : 95;
+			}
 			if (Rows->rowCount() != 1 || Count->value() != 64 || Scale->value() != 0.125 || Red->value() != 0.25)
 			{
 				return 69;
@@ -327,7 +649,12 @@ namespace GEE::Editor
 			return 21;
 		}
 		const QSize BeforeSave = Canvas->size();
-		const QString Path = bSaveWork ? Directory + "/OneLayer.gee.json" : Temp.filePath("Empty.gee.json");
+		if (bSaveEffects && !QDir(Directory).mkpath("Effects"))
+		{
+			return 104;
+		}
+		const QString Path = bSaveEffects ? Directory + "/Effects/Effects.gee.json" :
+		    bSaveWork ? Directory + "/OneLayer.gee.json" : Temp.filePath("Empty.gee.json");
 		QApplication::setAttribute(Qt::AA_DontUseNativeDialogs);
 		QTimer::singleShot(0, &Window, [Path]()
 		{
@@ -358,9 +685,24 @@ namespace GEE::Editor
 			return 23;
 		}
 		const QList<QPushButton*> Presets = Window.findChildren<QPushButton*>("Preset");
-		if (Presets.size() != 3)
+		if (Presets.size() != 8)
 		{
 			return 24;
+		}
+		if (bSaveEffects)
+		{
+			Presets[2]->click();
+			Presets[1]->click();
+			Presets[0]->click();
+			Count->setValue(24);
+			Seek->setValue(500);
+			const QImage Hit = Read();
+			if (Rows->rowCount() != 3 || Hit.isNull() || !Hit.save(Reference) || !Capture(Directory + "/Hit.png"))
+			{
+				return 80;
+			}
+			Save->trigger();
+			return Window.close() ? 0 : 81;
 		}
 		if (bSaveWork)
 		{

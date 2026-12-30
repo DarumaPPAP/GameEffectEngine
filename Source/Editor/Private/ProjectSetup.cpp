@@ -94,9 +94,9 @@ namespace GEE::Editor
 		return Document;
 	}
 
-	std::array<FEffectLayer, 3> BuiltInPresets()
+	std::array<FEffectLayer, 8> BuiltInPresets()
 	{
-		std::array<FEffectLayer, 3> Layers{};
+		std::array<FEffectLayer, 8> Layers{};
 		for (FEffectLayer& Layer : Layers)
 		{
 			Layer.bIsVisible = true;
@@ -141,6 +141,41 @@ namespace GEE::Editor
 		Ring.Tracks.push_back(Curve("shape.radius", 0.1, 0, 2.3, 1));
 		Ring.Tracks.push_back(Curve("surface.opacity", 0.95, 0.38, 0, 0.86));
 		Flash.Tracks.push_back(Curve("surface.opacity", 1, 0, 0, 1));
+		FEffectLayer& Sector = Layers[3];
+		Sector.LayerId.Value = "sector";
+		Sector.Name = "扇形";
+		Sector.Transform.RotationDegrees = {-90, 0, 0};
+		Sector.Shape = FArcShape{EArcKind::Sector, 1.2, 0.02, 90, {0, 1}, 1};
+		Sector.Surface.Color = {1, 0.22, 0.05};
+		Sector.Surface.Opacity = 0.55;
+		Sector.Surface.Blend = EBlendMode::Alpha;
+
+		FEffectLayer& Arcs = Layers[4];
+		Arcs.LayerId.Value = "arcs";
+		Arcs.Name = "反復円弧";
+		Arcs.Transform.RotationDegrees = {-90, 0, 0};
+		Arcs.Shape = FArcShape{EArcKind::Ring, 1.2, 0.055, 48, {0, 1}, 6};
+		Arcs.Motion.SpinDegreesPerSecond[2] = 60;
+		Arcs.Surface.Color = {1, 0.68, 0.18};
+
+		FEffectLayer& Plane = Layers[5];
+		Plane.LayerId.Value = "plane";
+		Plane.Name = "平面";
+		Plane.Shape = FPlaneShape{EFacing::Fixed, 1};
+		Plane.Surface.Blend = EBlendMode::Alpha;
+		Plane.Surface.Color = {1, 1, 1};
+
+		FEffectLayer& Line = Layers[6];
+		Line.LayerId.Value = "line";
+		Line.Name = "直線";
+		Line.Shape = FLineShape{ELineKind::Line, {{0, 0, 0}, {1, 0, 0}}, 0.04, {0, 1}, 1};
+		Line.Surface.Color = {0.25, 0.8, 1};
+
+		FEffectLayer& Polyline = Layers[7];
+		Polyline.LayerId.Value = "polyline";
+		Polyline.Name = "折れ線";
+		Polyline.Shape = FLineShape{ELineKind::Polyline, {{-0.5, 0, 0}, {0, 0.5, 0}, {0.5, 0, 0}}, 0.04, {0, 1}, 1};
+		Polyline.Surface.Color = Line.Surface.Color;
 		return Layers;
 	}
 }

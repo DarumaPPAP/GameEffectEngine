@@ -38,7 +38,10 @@ namespace GEE::Simulation::Private
 		}
 		return Result;
 	}
+}
 
+namespace GEE::Simulation
+{
 	static double Cubic(double A, double B, double C, double D, double T)
 	{
 		const double Middle = std::lerp(B, C, T);

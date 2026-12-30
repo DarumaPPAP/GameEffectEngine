@@ -109,6 +109,7 @@ namespace GEE::Editing
 			}
 			if (auto* Plane = std::get_if<FPlaneShape>(&Layer.Shape))
 			{
+				Visit("shape.facing", "facing", Plane->Facing);
 				Visit("shape.stretch", "ratio", Plane->Stretch, 0, std::nullopt, true);
 			}
 			if (auto* Mesh = std::get_if<FMeshShape>(&Layer.Shape))
@@ -129,6 +130,7 @@ namespace GEE::Editing
 			Visit("surface.color.b", "ratio", Layer.Surface.Color[2], 0, 1);
 			Visit("surface.opacity", "ratio", Layer.Surface.Opacity, 0, 1);
 			Visit("surface.emission", "ratio", Layer.Surface.Emission, 0);
+			Visit("surface.blend", "blend", Layer.Surface.Blend);
 			Visit("surface.image", "assetId", Layer.Surface.ImageId);
 			Visit("surface.mask", "assetId", Layer.Surface.MaskId);
 			if (Layer.Surface.Dissolve)
@@ -171,7 +173,9 @@ namespace GEE::Editing
 				    {
 					    Item.Value = Field;
 				    }
-				    Item.Type = Item.bOptional ? (Unit == "s" ? EValueType::Number : EValueType::String)
+				    Item.Type = std::holds_alternative<EBlendMode>(Item.Value) ? EValueType::Blend
+				                : std::holds_alternative<EFacing>(Item.Value) ? EValueType::Facing
+				                : Item.bOptional ? (Unit == "s" ? EValueType::Number : EValueType::String)
 				                : std::holds_alternative<double>(Item.Value)        ? EValueType::Number
 				                : std::holds_alternative<bool>(Item.Value)          ? EValueType::Boolean
 				                : std::holds_alternative<std::uint32_t>(Item.Value) ? EValueType::Integer

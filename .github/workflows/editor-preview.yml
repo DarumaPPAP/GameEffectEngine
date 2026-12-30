@@ -107,17 +107,35 @@ jobs:
           $p = Start-Process 'build/bin/x64/Release/gee_editor/GameEffectEngine.exe' -ArgumentList '--smoke-test' -PassThru
           if (!$p.WaitForExit(90000)) { $p.Kill(); throw 'Launch timeout' }
           if ($p.ExitCode -ne 0) { throw "Editor smoke test failed ($($p.ExitCode))" }
-          foreach ($mode in '--layout-save','--layout-restore','--work-save','--work-load') {
+          foreach ($mode in '--layout-save','--layout-restore','--work-save','--work-load','--effects-save','--effects-load','--area-load') {
             $layout = Start-Process "$out/GameEffectEngine.exe" -ArgumentList '--smoke-test',$mode -PassThru
             if (!$layout.WaitForExit(90000)) { $layout.Kill(); throw "Layout timeout $mode" }
+            if ($mode -eq '--effects-load' -and (Test-Path "$out/M4.txt")) {
+              New-Item -ItemType Directory build/m4 | Out-Null
+              Move-Item "$out/Before.png","$out/After.png" build/m4
+              Get-Content "$out/M4.txt"
+            }
+            if ($mode -eq '--area-load' -and (Test-Path "$out/M4.txt")) {
+              Move-Item "$out/M4.txt" build/m4
+              if ($layout.ExitCode -in 0,121) { Write-Host 'PixelsAfterRestart PASS' }
+            }
             if ($layout.ExitCode -ne 0) { throw "Layout $mode failed ($($layout.ExitCode))" }
           }
           Remove-Item "$out/OneLayer.gee.json","$out/Reference.png"
+          Remove-Item "$out/Effects" -Recurse
+          Move-Item "$out/Hit.png" build/Hit.png
+          Move-Item "$out/Area.png" build/Area.png
           Move-Item "$out/NewProject.png" build/NewProject.png
           Move-Item "$out/Start.png" build/Start.png
           Move-Item "$out/Empty.png" build/Empty.png
           Move-Item build/bin/x64/Release/gee_editor/English.png build/English.png
           Move-Item build/bin/x64/Release/gee_editor/Preview.png build/Preview.png
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: M4-Regression
+          path: build/m4/
+          if-no-files-found: warn
       - name: Build and launch distribution without test hooks
         shell: pwsh
         run: |
@@ -151,6 +169,8 @@ jobs:
           path: |
             build/gpu/*.png
             build/Preview.png
+            build/Hit.png
+            build/Area.png
             build/English.png
             build/NewProject.png
             build/Start.png

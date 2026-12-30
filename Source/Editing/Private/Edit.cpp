@@ -170,6 +170,16 @@ namespace GEE::Editing
 				return Property.Type == EValueType::Number ? std::holds_alternative<double>(Set.Value)
 				                                           : std::holds_alternative<std::string>(Set.Value);
 			}
+			if (const EBlendMode* Blend = std::get_if<EBlendMode>(&Set.Value))
+			{
+				return Mode == EMode::Manual && Property.Type == EValueType::Blend &&
+				       (*Blend == EBlendMode::Alpha || *Blend == EBlendMode::Additive);
+			}
+			if (const EFacing* Facing = std::get_if<EFacing>(&Set.Value))
+			{
+				return Mode == EMode::Manual && Property.Type == EValueType::Facing &&
+				       (*Facing == EFacing::Camera || *Facing == EFacing::Fixed || *Facing == EFacing::Velocity);
+			}
 			return Property.Value.index() == Set.Value.index();
 		}
 
@@ -266,7 +276,7 @@ namespace GEE::Editing
 
 	bool FChanges::IsEmpty() const
 	{
-		return Fields.empty() && Tracks.empty() && Layers.empty() && !Order;
+		return Fields.empty() && Tracks.empty() && Layers.empty() && !Order && !ImportedImage;
 	}
 
 	std::expected<FChanges, FValidationError> Prepare(const FEffectDocument& Document, FScope Scope, EMode Mode,
