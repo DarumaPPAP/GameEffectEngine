@@ -1246,14 +1246,14 @@ namespace GEE::Editor
 
 			void RedoEdit()
 			{
-					    const std::size_t Before = Document().Assets.size();
-					    const FEditResult Result = Session->Redo();
-					    // 別名保存で画像一覧を再構築した後は、取り消し中の素材が未読込になる。
-					    if (Result && Document().Assets.size() > Before && !Canvas->HasImage(Document().Assets.back().AssetId))
-					    {
-						    LoadImages();
-					    }
-					    Finish(Result);
+				const std::size_t Before = Document().Assets.size();
+				const FEditResult Result = Session->Redo();
+				// 別名保存で画像一覧を再構築した後は、取り消し中の素材が未読込になる。
+				if (Result && Document().Assets.size() > Before && !Canvas->HasImage(Document().Assets.back().AssetId))
+				{
+					LoadImages();
+				}
+				Finish(Result);
 			}
 
 			void Finish(const FEditResult& Result)
