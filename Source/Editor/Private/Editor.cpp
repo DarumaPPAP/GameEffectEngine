@@ -1289,7 +1289,8 @@ namespace GEE::Editor
 			{
 				const FEffectDocument& Doc = Document();
 				const QString Label = QString::fromStdString(Doc.Name);
-				Title->setText("  " + Strings.Text("Composition") + "     /     " + Label);
+				Title->setText("  " + Strings.Text(!bOriginal && Session->Candidate(false) ? "PreviewProposal" : "Composition") +
+				               "     /     " + Label);
 				Title->setToolTip(Label.toHtmlEscaped());
 				Info->setText(Label);
 				Info->setToolTip(Label.toHtmlEscaped());
@@ -1438,7 +1439,29 @@ namespace GEE::Editor
 						QVBoxLayout Layout(&Dialog);
 						QPlainTextEdit Text;
 						Text.setReadOnly(true);
-						Text.setPlainText(QString::fromUtf8(QJsonDocument(Channel->Differences()).toJson()));
+						QStringList Lines;
+						const auto Format = [](const QJsonValue& Value)
+						{
+							if (Value.isNull())
+							{
+								return QStringLiteral("—");
+							}
+							if (Value.isObject())
+							{
+								return QString::fromUtf8(QJsonDocument(Value.toObject()).toJson());
+							}
+							const QByteArray Array = QJsonDocument(QJsonArray{Value}).toJson(QJsonDocument::Compact);
+							return QString::fromUtf8(Array.mid(1, Array.size() - 2));
+						};
+						for (const QJsonValue& Entry : Channel->Differences())
+						{
+							const QJsonObject Change = Entry.toObject();
+							Lines.append(Change.value("target").toString() + "  /  " + Change.value("property").toString() +
+							    "  [" + Change.value("unit").toString() + "]");
+							Lines.append(Strings.Text("BeforeValue") + "  " + Format(Change.value("before")));
+							Lines.append(Strings.Text("AfterValue") + "  " + Format(Change.value("after")) + "\n");
+						}
+						Text.setPlainText(Lines.join("\n"));
 						Layout.addWidget(&Text);
 						Dialog.resize(640, 440);
 						Dialog.exec();
@@ -1547,6 +1570,17 @@ namespace GEE::Editor
 				Form.addRow("127.0.0.1", &Port);
 				Form.addRow(Strings.Text("ModelName"), &Model);
 				Form.addRow(Strings.Text("Prompt"), &Prompt);
+				QStringList Targets;
+				for (const FLayerId& Id : Session->Scope().Selection)
+				{
+					const FEffectLayer& Layer = *std::ranges::find(Document().Layers, Id, &FEffectLayer::LayerId);
+					Targets.append(QString::fromStdString(Layer.Name) + " (" + QString::fromStdString(Id.Value) + ")");
+				}
+				QLabel TargetList(QString::fromStdString(Document().Name) + " / " +
+				    (Targets.isEmpty() ? Strings.Text("NewLayers") : Targets.join(", ")));
+				TargetList.setTextFormat(Qt::PlainText);
+				TargetList.setWordWrap(true);
+				Form.addRow(&TargetList);
 				QLabel Notice(Strings.Text("LocalScope"));
 				Notice.setWordWrap(true);
 				Form.addRow(&Notice);
@@ -1584,7 +1618,7 @@ namespace GEE::Editor
 					if (!Result.contains("proposalId"))
 					{
 						Local->Discard();
-						Status(ProposalData.isEmpty() ? "ConnectionError" : "RequestError");
+						Status(ProposalData.isEmpty() ? "ConnectionError" : "InvalidProposal");
 					}
 					else
 					{
@@ -1601,7 +1635,10 @@ namespace GEE::Editor
 			void EndConnections()
 			{
 				CancelModel();
-				Mcp.Stop();
+				if (!Mcp.Instance().isEmpty())
+				{
+					Mcp.Stop();
+				}
 				Local.reset();
 				Remote.reset();
 			}
@@ -1668,6 +1705,7 @@ namespace GEE::Editor
 
 			void ShowDocument()
 			{
+				UpdateLabels();
 				if (!bOriginal && Session->Candidate(false))
 				{
 					const std::expected<FEffectDocument, FValidationError> Candidate = Session->Preview(false);

@@ -158,6 +158,7 @@ namespace GEE::AI
 			return QJsonObject{{"jsonrpc", "2.0"}, {"id", Id}, {"result", Result}};
 		};
 		if (Message.value("jsonrpc") != "2.0" || Method.isEmpty() ||
+		    (Message.contains("params") && !Message.value("params").isObject()) ||
 		    (!Id.isUndefined() && !Id.isString() && !Id.isDouble()))
 		{
 			return Error(-32600, "Invalid Request");

@@ -304,6 +304,10 @@ namespace GEE::Editor
 		const QJsonArray Operations = Arguments.value("operations").toArray();
 		if (Arguments.size() != 3 || Arguments.value("version") != QJsonValue(1) || !IsId(Id) || Operations.isEmpty())
 		{
+			if (IsActive() && Id == RequestId() && Changes.isEmpty())
+			{
+				Discard();
+			}
 			return Invalid();
 		}
 		if (States.contains(Id))
@@ -335,7 +339,7 @@ namespace GEE::Editor
 			{
 				Code = "outOfScope";
 			}
-			else if (Error.Reason.contains("ロック"))
+			else if (Error.Reason.starts_with("ロック"))
 			{
 				Code = "locked";
 			}

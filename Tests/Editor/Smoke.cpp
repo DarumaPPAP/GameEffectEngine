@@ -37,6 +37,8 @@
 
 namespace GEE::Editor
 {
+	int RunProposalTest(QMainWindow& Window);
+
 	// CIで実際の入力部品を操作し、単体テストでは見えない接続ミスを検出する。
 	int RunSmokeTest(QMainWindow& Window)
 	{
@@ -688,6 +690,10 @@ namespace GEE::Editor
 		if (Presets.size() != 8)
 		{
 			return 24;
+		}
+		if (QApplication::arguments().contains("--ai-test"))
+		{
+			return RunProposalTest(Window);
 		}
 		if (bSaveEffects)
 		{

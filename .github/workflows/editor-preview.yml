@@ -107,7 +107,7 @@ jobs:
           $p = Start-Process 'build/bin/x64/Release/gee_editor/GameEffectEngine.exe' -ArgumentList '--smoke-test' -PassThru
           if (!$p.WaitForExit(90000)) { $p.Kill(); throw 'Launch timeout' }
           if ($p.ExitCode -ne 0) { throw "Editor smoke test failed ($($p.ExitCode))" }
-          foreach ($mode in '--layout-save','--layout-restore','--work-save','--work-load','--effects-save','--effects-load','--area-load') {
+          foreach ($mode in '--layout-save','--layout-restore','--work-save','--work-load','--ai-test','--effects-save','--effects-load','--area-load') {
             $layout = Start-Process "$out/GameEffectEngine.exe" -ArgumentList '--smoke-test',$mode -PassThru
             if (!$layout.WaitForExit(90000)) { $layout.Kill(); throw "Layout timeout $mode" }
             if ($mode -eq '--effects-load' -and (Test-Path "$out/M4.txt")) {
@@ -118,6 +118,9 @@ jobs:
             if ($mode -eq '--area-load' -and (Test-Path "$out/M4.txt")) {
               Move-Item "$out/M4.txt" build/m4
               if ($layout.ExitCode -in 0,121) { Write-Host 'PixelsAfterRestart PASS' }
+            }
+            if ($mode -eq '--ai-test' -and $layout.ExitCode -eq 0) {
+              Write-Host 'M5 PASS: MCP stdio, reconnect, permissions, mixed operations, stale requests, local HTTP fixtures, undo, offline save'
             }
             if ($layout.ExitCode -ne 0) { throw "Layout $mode failed ($($layout.ExitCode))" }
           }

@@ -65,6 +65,7 @@
     <ClCompile Include="Private\Composition.cpp" />
     <ClInclude Include="Private\Composition.h" />
     <ClCompile Include="..\..\Tests\Editor\Smoke.cpp" Condition="'$(GeeSmoke)'=='true'" />
+    <ClCompile Include="..\..\Tests\Editor\ProposalTest.cpp" Condition="'$(GeeSmoke)'=='true'" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\Core\gee_core.vcxproj">

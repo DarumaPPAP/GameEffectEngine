@@ -1,0 +1,332 @@
+#include <QAction>
+#include <QApplication>
+#include <QCheckBox>
+#include <QDialog>
+#include <QDoubleSpinBox>
+#include <QElapsedTimer>
+#include <QEventLoop>
+#include <QHostAddress>
+#include <QItemSelectionModel>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QLineEdit>
+#include <QMainWindow>
+#include <QMessageBox>
+#include <QPlainTextEdit>
+#include <QProcess>
+#include <QPushButton>
+#include <QSpinBox>
+#include <QTableWidget>
+#include <QTcpServer>
+#include <QTcpSocket>
+#include <QThread>
+#include <QTimer>
+
+namespace GEE::Editor
+{
+	namespace
+	{
+		// GUI と同じスレッドで接続待ちを行うため、待機中もイベントを処理する。
+		template<typename T>
+		bool WaitUntil(T IsComplete)
+		{
+			QElapsedTimer Timer;
+			Timer.start();
+			while (!IsComplete() && Timer.elapsed() < 8000)
+			{
+				QApplication::processEvents(QEventLoop::AllEvents, 20);
+				QThread::msleep(2);
+			}
+			return IsComplete();
+		}
+
+		class FHost
+		{
+		public:
+			bool Start(QMainWindow& Window)
+			{
+				Window.findChild<QPushButton*>("External")->click();
+				const QString Instance = Window.findChild<QLineEdit*>("Instance")->text();
+				Process.start(QApplication::applicationFilePath(), {"--mcp", Instance});
+				if (Instance.isEmpty() || !Process.waitForStarted(5000))
+				{
+					return false;
+				}
+				const QJsonObject Info{{"name", "test"}, {"version", "1"}};
+				const QJsonObject Init = Send("initialize", {{"protocolVersion", "2025-11-25"},
+				    {"capabilities", QJsonObject{}}, {"clientInfo", Info}});
+				if (Init.value("result").toObject().value("protocolVersion") != "2025-11-25" ||
+				    Send("tools/list", {}).value("error").toObject().value("code").toInt() != -32002)
+				{
+					return false;
+				}
+				Process.write("{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}\n");
+				const QJsonArray Tools = Send("tools/list", {}).value("result").toObject().value("tools").toArray();
+				return Tools.size() == 4 && !QJsonDocument(Tools).toJson().contains("../effect-data") &&
+				       Call("gee_context").value("code") == "permissionDenied";
+			}
+
+			QJsonObject Send(const QString& Method, const QJsonObject& Params)
+			{
+				const QJsonObject Message{{"jsonrpc", "2.0"}, {"id", ++Id}, {"method", Method}, {"params", Params}};
+				Process.write(QJsonDocument(Message).toJson(QJsonDocument::Compact) + '\n');
+				if (!WaitUntil([&]() { return Process.canReadLine() || Process.state() == QProcess::NotRunning; }))
+				{
+					return {};
+				}
+				const QJsonObject Response = QJsonDocument::fromJson(Process.readLine()).object();
+				return Response.value("id").toInt() == Id ? Response : QJsonObject{};
+			}
+
+			QJsonObject Call(const QString& Name, const QJsonObject& Arguments = {})
+			{
+				const QJsonObject Result = Send("tools/call", {{"name", Name}, {"arguments", Arguments}}).value("result").toObject();
+				const QJsonArray Content = Result.value("content").toArray();
+				const QJsonObject Data = Result.value("structuredContent").toObject();
+				if (Content.size() != 1 || Result.value("isError").toBool() != Data.contains("code") ||
+				    QJsonDocument::fromJson(Content.first().toObject().value("text").toString().toUtf8()).object() != Data)
+				{
+					return {};
+				}
+				return Data;
+			}
+
+			QProcess Process;
+			int Id = 0;
+		};
+
+		void Grant(QMainWindow& Window)
+		{
+			QTimer::singleShot(0, &Window, []()
+			{
+				if (QMessageBox* Permission = qobject_cast<QMessageBox*>(QApplication::activeModalWidget()))
+				{
+					Permission->button(QMessageBox::Yes)->click();
+				}
+			});
+			Window.findChild<QPushButton*>("AllowMcp")->click();
+		}
+
+		QJsonObject SetCount(const QJsonValue& Target, int Count)
+		{
+			return {{"op", "set"}, {"target", Target}, {"property", "emit.count"}, {"unit", "count"}, {"value", Count}};
+		}
+
+		QJsonObject Proposal(const QJsonObject& Request, const QJsonArray& Operations)
+		{
+			return {{"version", 1}, {"requestId", Request.value("requestId")}, {"operations", Operations}};
+		}
+
+		// 固定応答の HTTP サーバー。実モデルの生成能力とは別に送信範囲と応答の適用先を検査する。
+		bool TestModel(QMainWindow& Window, bool bCreate)
+		{
+			QTcpServer Mock;
+			if (!Mock.listen(QHostAddress::LocalHost, 0))
+			{
+				return false;
+			}
+			QTimer::singleShot(0, &Window, [&]()
+			{
+				QWidget* Dialog = QApplication::activeModalWidget();
+				Dialog->findChild<QSpinBox*>("ModelPort")->setValue(Mock.serverPort());
+				Dialog->findChild<QLineEdit*>("ModelName")->setText("fixture");
+				Dialog->findChild<QPlainTextEdit*>("Prompt")->setPlainText(bCreate ? "閃光を作成" : "火花を半分に");
+				Dialog->findChild<QPushButton*>("SendModel")->click();
+			});
+			Window.findChild<QPushButton*>("AskModel")->click();
+			if (!WaitUntil([&]() { return Mock.hasPendingConnections(); }))
+			{
+				return false;
+			}
+			QTcpSocket* Peer = Mock.nextPendingConnection();
+			QByteArray Bytes;
+			QJsonObject Body;
+			if (!WaitUntil([&]()
+			{
+				Bytes += Peer->readAll();
+				const qsizetype Split = Bytes.indexOf("\r\n\r\n");
+				if (Split >= 0)
+				{
+					Body = QJsonDocument::fromJson(Bytes.mid(Split + 4)).object();
+				}
+				return !Body.isEmpty();
+			}) || !Bytes.startsWith("POST /v1/chat/completions ") || Body.value("model") != "fixture" ||
+			    Bytes.contains("First Effect") || Bytes.contains("Empty.gee.json"))
+			{
+				return false;
+			}
+			const QJsonArray Messages = Body.value("messages").toArray();
+			const QByteArray Input = Messages.last().toObject().value("content").toString().toUtf8();
+			const QJsonObject Context = QJsonDocument::fromJson(Input).object().value("context").toObject();
+			const QJsonArray Values = Context.value(bCreate ? "examples" : "targets").toArray();
+			if ((bCreate && Values.size() < 3) || (!bCreate && Values.size() != 1))
+			{
+				return false;
+			}
+			const QJsonObject Operation = bCreate ? QJsonObject{{"op", "add"}, {"layer", Values.at(2)}} :
+			    SetCount(Values.first().toObject().value("id"), 12);
+			const QString Text = QString::fromUtf8(QJsonDocument(Proposal(Context, {Operation})).toJson(QJsonDocument::Compact));
+			const QJsonObject Choice{{"message", QJsonObject{{"role", "assistant"}, {"content", Text}}}, {"finish_reason", "stop"}};
+			const QByteArray Response = QJsonDocument(QJsonObject{{"choices", QJsonArray{Choice}}}).toJson();
+			Peer->write("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nConnection: close\r\nContent-Length: " +
+			            QByteArray::number(Response.size()) + "\r\n\r\n" + Response);
+			Peer->disconnectFromHost();
+			return WaitUntil([&]() { return Window.findChild<QPushButton*>("Accept")->isEnabled(); });
+		}
+	}
+
+	int RunProposalTest(QMainWindow& Window)
+	{
+		QPushButton* Accept = Window.findChild<QPushButton*>("Accept");
+		QPushButton* Discard = Window.findChild<QPushButton*>("Discard");
+		QDoubleSpinBox* Count = Window.findChild<QDoubleSpinBox*>("BurstCount");
+		QTableWidget* Rows = Window.findChild<QTableWidget*>();
+		QAction* Undo = Window.findChild<QAction*>("Undo");
+		QAction* Redo = Window.findChild<QAction*>("Redo");
+		if (!TestModel(Window, true) || Rows->rowCount())
+		{
+			return 130;
+		}
+		Discard->click();
+		FHost Host;
+		if (!Host.Start(Window))
+		{
+			return 131;
+		}
+		Grant(Window);
+		const QJsonObject Create = Host.Call("gee_begin", {{"mode", "create"}});
+		const QJsonArray Examples = Create.value("examples").toArray();
+		if (Examples.size() < 3 || Host.Call("gee_begin", {{"mode", "create"}}).value("code") != "busy" ||
+		    Host.Send("tools/call", {{"name", "gee_accept"}}).value("error").toObject().value("code").toInt() != -32602 ||
+		    Host.Send("tools/call", {{"name", "gee_context"}, {"arguments", QJsonObject{{"path", "x"}}}})
+		        .value("error").toObject().value("code").toInt() != -32602)
+		{
+			return 132;
+		}
+		QJsonArray Adds;
+		for (int Index = 0; Index < 3; ++Index)
+		{
+			QJsonObject Layer = Examples.at(Index).toObject();
+			if (Index == 0)
+			{
+				QJsonObject Emit = Layer.value("emit").toObject();
+				Emit["count"] = 24;
+				Layer["emit"] = Emit;
+			}
+			Adds.append(QJsonObject{{"op", "add"}, {"layer", Layer}});
+		}
+		const QJsonObject Initial = Proposal(Create, Adds);
+		const QJsonObject Preview = Host.Call("gee_propose", Initial);
+		const QJsonArray Delta = Preview.value("differences").toArray();
+		const QJsonObject Query{{"proposalId", Preview.value("proposalId")}};
+		if (Preview.value("status") != "pending" || Delta.size() != 3 || Rows->rowCount() || !Accept->isEnabled() ||
+		    Host.Call("gee_propose", Initial).value("code") != "alreadySubmitted")
+		{
+			return 133;
+		}
+		Accept->click();
+		if (Rows->rowCount() != 3 || Host.Call("gee_status", Query).value("status") != "applied")
+		{
+			return 134;
+		}
+		Undo->trigger();
+		if (Rows->rowCount())
+		{
+			return 135;
+		}
+		Redo->trigger();
+		Rows->setCurrentCell(1, 0);
+		Window.findChild<QCheckBox*>("Lock")->click();
+		Rows->setCurrentCell(0, 0);
+		const QJsonValue Sparks = Delta.first().toObject().value("target");
+		const QJsonValue Ring = Delta.at(1).toObject().value("target");
+		const auto Begin = [&]() { return Host.Call("gee_begin", {{"mode", "edit"}}); };
+		const QJsonObject Edit = SetCount(Sparks, 12);
+		const QJsonObject Radius{{"op", "set"}, {"target", Ring}, {"property", "shape.radius"}, {"unit", "m"}, {"value", 2}};
+		const QJsonObject Mixed = Host.Call("gee_propose", Proposal(Begin(), {Edit, Radius}));
+		if (Mixed.value("code") != "outOfScope" || Mixed.value("operationIndex").toInt() != 1 ||
+		    Count->value() != 24 || Accept->isEnabled())
+		{
+			return 136;
+		}
+		Rows->selectionModel()->select(Rows->model()->index(1, 0),
+		    QItemSelectionModel::Select | QItemSelectionModel::Rows);
+		if (Host.Call("gee_propose", Proposal(Begin(), {Edit, Radius})).value("code") != "locked" || Accept->isEnabled())
+		{
+			return 146;
+		}
+		Rows->clearSelection();
+		Rows->setCurrentCell(0, 0, QItemSelectionModel::ClearAndSelect | QItemSelectionModel::Rows);
+		const QJsonObject Key{{"id", "extra"}, {"time", 0.2}, {"value", 0.5}, {"interpolation", "linear"}};
+		const QJsonObject Put{{"op", "putKey"}, {"target", Sparks}, {"property", "surface.opacity"},
+		                      {"axis", "life"}, {"unit", "ratio"}, {"key", Key}};
+		const QJsonObject RemoveKey{{"op", "removeKey"}, {"target", Sparks},
+		                            {"property", "surface.opacity"}, {"keyId", "a"}};
+		const QJsonObject Keys = Host.Call("gee_propose", Proposal(Begin(), {Put, RemoveKey}));
+		if (Keys.value("status") != "pending" || Keys.value("differences").toArray().size() != 1)
+		{
+			return 147;
+		}
+		Rows->setCurrentCell(2, 0);
+		if (Accept->isEnabled() ||
+		    Host.Call("gee_status", {{"proposalId", Keys.value("proposalId")}}).value("status") != "expired")
+		{
+			return 148;
+		}
+		Rows->setCurrentCell(0, 0);
+		if (Host.Call("gee_propose", Proposal(Begin(), {QJsonObject{{"op", "remove"}, {"target", Sparks}}}))
+		        .value("status") != "pending" || Rows->rowCount() != 3)
+		{
+			return 149;
+		}
+		Discard->click();
+		const QJsonObject Old = Begin();
+		Count->setValue(23);
+		Undo->trigger();
+		if (Host.Call("gee_propose", Proposal(Old, {Edit})).value("code") != "staleRequest" || Count->value() != 24)
+		{
+			return 137;
+		}
+		const QJsonObject Change = Host.Call("gee_propose", Proposal(Begin(), {Edit}));
+		const QJsonObject Status{{"proposalId", Change.value("proposalId")}};
+		if (Change.value("status") != "pending" || Count->value() != 24)
+		{
+			return 138;
+		}
+		Discard->click();
+		if (Host.Call("gee_status", Status).value("status") != "discarded" || !TestModel(Window, false))
+		{
+			return 139;
+		}
+		Accept->click();
+		if (Count->value() != 12)
+		{
+			return 140;
+		}
+		Undo->trigger();
+		if (Count->value() != 24 || Host.Call("gee_propose", Proposal(Begin(), {Edit})).value("status") != "pending")
+		{
+			return 141;
+		}
+		Host.Process.closeWriteChannel();
+		if (!WaitUntil([&]() { return !Accept->isEnabled() && Host.Process.state() == QProcess::NotRunning; }) ||
+		    !Host.Start(Window))
+		{
+			return 142;
+		}
+		Grant(Window);
+		if (Host.Call("gee_status", Status).value("code") != "unknownProposal")
+		{
+			return 143;
+		}
+		Window.findChild<QPushButton*>("External")->click();
+		Count->setValue(19);
+		if (Count->value() != 19 || !WaitUntil([&]() { return Host.Process.state() == QProcess::NotRunning; }))
+		{
+			return 144;
+		}
+		Window.findChild<QAction*>("SaveProject")->trigger();
+		return Window.close() ? 0 : 145;
+	}
+}
