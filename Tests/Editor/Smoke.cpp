@@ -426,11 +426,11 @@ namespace GEE::Editor
 				FLocalization Strings;
 				FEffectLayer Layer;
 				Layer.LayerId.Value = "sample";
-				FEffectKey Original{{"a"}, 0., .123456789123, EInterpolationMode::Bezier, {}};
-				Original.Handles.emplace()[0] = {.25, .9123456789};
-				(*Original.Handles)[1] = {.75, 1.};
+				FEffectKey OriginalKey{{"a"}, 0., .123456789123, EInterpolationMode::Bezier, {}};
+				OriginalKey.Handles.emplace()[0] = {.25, .9123456789};
+				(*OriginalKey.Handles)[1] = {.75, 1.};
 				Layer.Tracks.push_back({"surface.opacity", ETimeAxis::Seconds,
-				    {Original, FEffectKey{{"b"}, 1., 1., EInterpolationMode::Linear, {}}}});
+				    {OriginalKey, FEffectKey{{"b"}, 1., 1., EInterpolationMode::Linear, {}}}});
 				const FProperty Property{"surface.opacity", "ratio", FValue{1.}, 0., 1.};
 				for (int Case = 0; Case < 3; ++Case)
 				{
@@ -448,7 +448,7 @@ namespace GEE::Editor
 						Dialog->findChild<QPushButton*>("ApplyKey")->click();
 					});
 					const std::optional<FCommand> Command = EditCurve(&Window, Strings, Layer, Property, "Opacity", 0., 2.);
-					FEffectKey Wanted = Original;
+					FEffectKey Wanted = OriginalKey;
 					if (Case == 2)
 					{
 						Wanted.Value = .5;
