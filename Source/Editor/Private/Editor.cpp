@@ -280,17 +280,7 @@ namespace GEE::Editor
 				    [this]() { Finish(Session->Undo()); }), "Undo");
 				Undo->setObjectName("Undo");
 				QAction* Redo = BindText(Edit->addAction(QString(), QKeySequence::Redo, this,
-				    [this]()
-				    {
-					    const std::size_t Before = Document().Assets.size();
-					    const FEditResult Result = Session->Redo();
-					    // 別名保存で画像一覧を再構築した後は、取り消し中の素材が未読込になる。
-					    if (Result && Document().Assets.size() > Before && !Canvas->HasImage(Document().Assets.back().AssetId))
-					    {
-						    LoadImages();
-					    }
-					    Finish(Result);
-				    }), "Redo");
+				    [this]() { RedoEdit(); }), "Redo");
 				Redo->setObjectName("Redo");
 				Edit->addSeparator();
 				Duplicate = BindText(Edit->addAction(QString(), this, [this]() { ApplyCommand(FDuplicate{}); }), "Duplicate");
@@ -1252,6 +1242,18 @@ namespace GEE::Editor
 			void ApplyCommand(const FCommand& Command)
 			{
 				Finish(Session->Edit(std::span<const FCommand>(&Command, 1)));
+			}
+
+			void RedoEdit()
+			{
+					    const std::size_t Before = Document().Assets.size();
+					    const FEditResult Result = Session->Redo();
+					    // 別名保存で画像一覧を再構築した後は、取り消し中の素材が未読込になる。
+					    if (Result && Document().Assets.size() > Before && !Canvas->HasImage(Document().Assets.back().AssetId))
+					    {
+						    LoadImages();
+					    }
+					    Finish(Result);
 			}
 
 			void Finish(const FEditResult& Result)
