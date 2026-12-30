@@ -8,6 +8,9 @@ on:
       - "Source/Editor/**"
       - "Tests/Editor/**"
       - ".github/workflows/editor-preview.yml"
+      - "Source/Application/**"
+      - "Source/Editing/**"
+      - "Source/Persistence/**"
       - "Source/Core/**"
       - "Source/Simulation/**"
       - ".github/workflows/rendering.yml"
@@ -148,5 +151,3 @@ jobs:
   integration:
     needs: windows
     uses: ./.github/workflows/editor-preview.yml
-    with:
-      gpu: true

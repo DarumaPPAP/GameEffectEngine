@@ -2,8 +2,11 @@
 #include <imgui.h>
 #include <cstdio>
 
-int main() {
+int main(int argc, char** argv) {
     Session editor;
+    const char* path = "imgui.layer";
+    const bool restore = argc == 2 && std::string(argv[1]) == "--restore";
+    if (restore && !editor.restore(path)) return 2;
     IMGUI_CHECKVERSION();
     ImGui::CreateContext();
     auto& io = ImGui::GetIO();
@@ -17,9 +20,9 @@ int main() {
     int vertices = 0;
     int framePosition = 84;
     for (int frame = 0; frame < 5; ++frame) {
-        if (frame == 2) io.AddMousePosEvent(click.x, click.y);
-        if (frame == 3) io.AddMouseButtonEvent(0, true);
-        if (frame == 4) io.AddMouseButtonEvent(0, false);
+        if (!restore && frame == 2) io.AddMousePosEvent(click.x, click.y);
+        if (!restore && frame == 3) io.AddMouseButtonEvent(0, true);
+        if (!restore && frame == 4) io.AddMouseButtonEvent(0, false);
         ImGui::NewFrame();
         const auto dock = ImGui::DockSpaceOverViewport();
         ImGui::SetNextWindowDockID(dock, ImGuiCond_Once);
@@ -40,5 +43,5 @@ int main() {
     }
     std::printf("ImGui %s, vertices=%d count=%d\n", IMGUI_VERSION, vertices, editor.layer.count);
     ImGui::DestroyContext();
-    return vertices > 0 && editor.verify() ? 0 : 1;
+    return vertices > 0 && framePosition == 84 && (restore || (editor.verify() && editor.save(path))) ? 0 : 1;
 }

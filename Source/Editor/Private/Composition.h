@@ -3,12 +3,10 @@
 #include <QWidget>
 #include <QPointF>
 #include <optional>
-#ifdef GEE_GPU_PREVIEW
 #include "PreviewRenderer.h"
 #include <QImage>
 #include <vector>
 #include <memory>
-#endif
 
 namespace GEE::Editor
 {
@@ -16,12 +14,10 @@ namespace GEE::Editor
 	class FComposition final : public QWidget
 	{
 	public:
-#ifdef GEE_GPU_PREVIEW
 		/** 初回表示の前に設定する。切替は次の起動時に反映する。 */
 		void SetBackend(const QString& Name);
 		QPaintEngine* paintEngine() const override;
 		bool event(QEvent* Event) override;
-#endif
 		/** 確定作品または比較用作品の変更時に再変換する。 */
 		void SetDocument(const Core::FEffectDocument& Document);
 		/** 作品開始からの秒数を指定する。 */
@@ -44,8 +40,6 @@ namespace GEE::Editor
 		void paintEvent(QPaintEvent*) override;
 
 	private:
-#ifdef GEE_GPU_PREVIEW
-		void PaintGpu();
 		QString Backend;
 		std::unique_ptr<Rendering::FPreviewRenderer> Renderer;
 		std::vector<Rendering::FPreviewInstance> Instances;
@@ -53,7 +47,6 @@ namespace GEE::Editor
 		std::vector<std::size_t> Order;
 		QImage Guides;
 		bool bFailed = false;
-#endif
 		std::optional<Simulation::FSimulation> Compiled;
 		Simulation::FFrame Frame;
 		bool bError = false;

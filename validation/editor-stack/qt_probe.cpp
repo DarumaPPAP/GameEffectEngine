@@ -10,6 +10,9 @@
 int main(int argc, char** argv) {
     QApplication app(argc, argv);
     Session editor;
+    const char* path = "qt.layer";
+    const bool restore = argc == 2 && std::string(argv[1]) == "--restore";
+    if (restore && !editor.restore(path)) return 2;
     {
         QMainWindow window;
         auto* dock = new QDockWidget(QStringLiteral("光の粒子"), &window);
@@ -38,11 +41,11 @@ int main(int argc, char** argv) {
         window.resize(1000, 700);
         window.show();
         app.processEvents();
-        half->click();
+        if (!restore) half->click();
         window.addDockWidget(Qt::LeftDockWidgetArea, dock);
         app.processEvents();
         if (window.dockWidgetArea(dock) != Qt::LeftDockWidgetArea ||
             count->value() != 64 || time->value() != 84) return 1;
     }
-    return editor.verify() ? 0 : 1;
+    return restore || (editor.verify() && editor.save(path)) ? 0 : 1;
 }

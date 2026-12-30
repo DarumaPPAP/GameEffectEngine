@@ -7,6 +7,9 @@
 #include "TimeRuler.h"
 #include <QActionGroup>
 #include <QInputMethodEvent>
+#include <QKeyEvent>
+#include <limits>
+#include <QPointer>
 #include <QSettings>
 #include <QScreen>
 #include <QStyle>
@@ -258,11 +261,17 @@ namespace GEE::Editor
 						ApplyLanguage();
 					});
 				}
-#ifdef GEE_GPU_PREVIEW
 				QMenu* Graphics = BindText(Preferences->addMenu(QString()), "GraphicsApi", "title");
 				QActionGroup* ApiGroup = new QActionGroup(this);
-				CurrentApi = QSettings().value("PreviewApi", "CPU").toString();
-				for (const QString& Api : QStringList{"CPU", "D3D11", "D3D12", "Vulkan"})
+				const QStringList Apis{"D3D11", "D3D12", "Vulkan"};
+				CurrentApi = QSettings().value("PreviewApi", "D3D12").toString();
+				if (!Apis.contains(CurrentApi))
+				{
+					// 旧版の CPU 表示設定を移行する。デバイス作成失敗時には切り替えない。
+					CurrentApi = "D3D12";
+					QSettings().setValue("PreviewApi", CurrentApi);
+				}
+				for (const QString& Api : Apis)
 				{
 					QAction* Choice = Graphics->addAction(Api);
 					Choice->setObjectName("Api" + Api);
@@ -275,11 +284,7 @@ namespace GEE::Editor
 						Status("ApiSelected");
 					});
 				}
-				if (CurrentApi != "CPU")
-				{
-					Canvas->SetBackend(CurrentApi);
-				}
-#endif
+				Canvas->SetBackend(CurrentApi);
 				QToolBar* Tools = BindText(addToolBar(QString()), "Tools", "windowTitle");
 				Tools->setObjectName("ProjectTools");
 				Tools->setMovable(false);
@@ -294,6 +299,7 @@ namespace GEE::Editor
 				QAction* Previous = BindText(Tools->addAction(MediaIcon(QStyle::SP_MediaSkipBackward), QString(),
 				    this, [this]() { Step(-1); }), "Previous");
 				Play = Tools->addAction(QString(), this, &FEditor::Toggle);
+				Play->setObjectName("Play");
 				Play->setShortcut(QKeySequence(Qt::Key_Space));
 				QAction* NextFrame = BindText(Tools->addAction(MediaIcon(QStyle::SP_MediaSkipForward), QString(),
 				    this, [this]() { Step(1); }), "Next");
@@ -337,18 +343,9 @@ namespace GEE::Editor
 				Footer->addWidget(Front);
 				BindText(Perspective, "OrbitHint", "toolTip");
 				connect(Perspective, &QRadioButton::toggled, Canvas, &FComposition::SetPerspective);
-#ifdef GEE_GPU_PREVIEW
-				if (CurrentApi != "CPU")
-				{
-					ApiLabel = new QLabel;
-					Footer->addWidget(ApiLabel);
-					UpdateApiLabel();
-				}
-				else
-#endif
-				{
-					Footer->addWidget(BindText(new QLabel, "Preview"));
-				}
+				ApiLabel = new QLabel;
+				Footer->addWidget(ApiLabel);
+				UpdateApiLabel();
 				Layout->addLayout(Footer);
 				Canvas->setMinimumSize(320, 200);
 				Pages->addWidget(BuildStart(NewAction, OpenProject, Sample));
@@ -391,17 +388,39 @@ namespace GEE::Editor
 		protected:
 			bool eventFilter(QObject* Object, QEvent* Event) override
 			{
-#ifdef GEE_GPU_PREVIEW
 				if (Object == Canvas && Event->type() == QEvent::DynamicPropertyChange && ApiLabel)
 				{
 					UpdateApiLabel();
 				}
-#endif
 				if (Event->type() == QEvent::InputMethod)
 				{
-					bComposing = !static_cast<QInputMethodEvent*>(Event)->preeditString().isEmpty();
+					const auto* Input = static_cast<QInputMethodEvent*>(Event);
+					if (!Input->preeditString().isEmpty())
+					{
+						CompositionTarget = Object;
+					}
+					else if (CompositionTarget == Object)
+					{
+						CompositionTarget.clear();
+					}
 				}
-				if (PendingLanguage && (Event->type() == QEvent::InputMethod || Event->type() == QEvent::MouseButtonRelease))
+				if (Event->type() == QEvent::FocusOut && CompositionTarget == Object)
+				{
+					CompositionTarget.clear();
+				}
+				// 変換キーをアプリのショートカットや入力欄の確定処理に渡さない。
+				if (CompositionTarget == Object &&
+				    (Event->type() == QEvent::ShortcutOverride || Event->type() == QEvent::KeyPress))
+				{
+					const int Key = static_cast<QKeyEvent*>(Event)->key();
+					if (Key == Qt::Key_Space || Key == Qt::Key_Return || Key == Qt::Key_Enter || Key == Qt::Key_Escape)
+					{
+						Event->accept();
+						return true;
+					}
+				}
+				if (PendingLanguage && !CompositionTarget && (Event->type() == QEvent::InputMethod ||
+				    Event->type() == QEvent::FocusOut || Event->type() == QEvent::MouseButtonRelease))
 				{
 					QTimer::singleShot(0, this, &FEditor::ApplyLanguage);
 				}
@@ -445,7 +464,6 @@ namespace GEE::Editor
 				return qobject_cast<QDockWidget*>(Object) ? Strings.Text(Key).replace("&", "&&") : Strings.Text(Key);
 			}
 
-#ifdef GEE_GPU_PREVIEW
 			QString CurrentApi;
 			QLabel* ApiLabel = nullptr;
 
@@ -472,18 +490,15 @@ namespace GEE::Editor
 				const QString Adapter = Canvas->property("GpuAdapter").toString();
 				ApiLabel->setToolTip(Reason.isEmpty() ? Adapter : Strings.Text("ApiRestart"));
 			}
-#endif
 
 			void ApplyLanguage()
 			{
-				if (!PendingLanguage || bComposing || QApplication::mouseButtons() != Qt::NoButton)
+				if (!PendingLanguage || CompositionTarget || QApplication::mouseButtons() != Qt::NoButton)
 				{
 					return;
 				}
 				Strings.Select(*PendingLanguage);
-#ifdef GEE_GPU_PREVIEW
 				UpdateApiLabel();
-#endif
 				PendingLanguage.reset();
 				for (const FCaption& Entry : Captions)
 				{
@@ -606,6 +621,16 @@ namespace GEE::Editor
 				Form->setContentsMargins(7, 5, 7, 5);
 				Form->addRow(BindText(new QLabel, "Layer"), Name);
 				Form->addRow(BindText(Visible, "Visible"), BindText(Locked, "Lock"));
+				for (QDoubleSpinBox* Field : {ScaleX, ScaleY, ScaleZ})
+				{
+					Field->setDecimals(6);
+					Field->setRange(0.000001, std::numeric_limits<double>::max());
+					Field->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
+					Field->setSingleStep(0.01);
+				}
+				Form->addRow(BindText(new QLabel, "ScaleX"), ScaleX);
+				Form->addRow(BindText(new QLabel, "ScaleY"), ScaleY);
+				Form->addRow(BindText(new QLabel, "ScaleZ"), ScaleZ);
 				QToolButton* Emission = BindText(new QToolButton, "Emission");
 				Emission->setObjectName("Section");
 				Form->addRow(Emission);
@@ -671,6 +696,11 @@ namespace GEE::Editor
 				{
 					ApplyCommand(FSet{Target(), "emit.count", "count", static_cast<std::uint32_t>(Value)});
 				});
+				Red->setObjectName("Red");
+				ScaleX->setObjectName("ScaleX");
+				Bind(ScaleX, "transform.scale.x");
+				Bind(ScaleY, "transform.scale.y");
+				Bind(ScaleZ, "transform.scale.z");
 				Bind(Intensity, "surface.emission");
 				Bind(Red, "surface.color.r");
 				Bind(Green, "surface.color.g");
@@ -867,6 +897,9 @@ namespace GEE::Editor
 					Field->setEnabled(bEnabled);
 					Field->setValue(Value);
 				};
+				Set(ScaleX, Layer ? Layer->Transform.Scale[0] : 1, Layer && !bLocked);
+				Set(ScaleY, Layer ? Layer->Transform.Scale[1] : 1, Layer && !bLocked);
+				Set(ScaleZ, Layer ? Layer->Transform.Scale[2] : 1, Layer && !bLocked);
 				Set(Count, Burst ? Burst->BurstCount : 0, Burst && !bLocked);
 				Set(Intensity, Layer ? Layer->Surface.Emission : 0, Layer && !bLocked);
 				Set(Red, Layer ? Layer->Surface.Color[0] : 0, Layer && !bLocked);
@@ -1231,7 +1264,7 @@ namespace GEE::Editor
 			FLocalization& Strings;
 			QList<FCaption> Captions;
 			std::optional<bool> PendingLanguage;
-			bool bComposing = false;
+			QPointer<QObject> CompositionTarget;
 			bool bOriginal = false;
 			std::uint32_t OriginalCount = 0;
 			QString StatusKey;
@@ -1252,6 +1285,9 @@ namespace GEE::Editor
 			QLineEdit* Name = new QLineEdit;
 			QCheckBox* Visible = new QCheckBox;
 			QCheckBox* Locked = new QCheckBox;
+			QDoubleSpinBox* ScaleX = new QDoubleSpinBox;
+			QDoubleSpinBox* ScaleY = new QDoubleSpinBox;
+			QDoubleSpinBox* ScaleZ = new QDoubleSpinBox;
 			QDoubleSpinBox* Count = new QDoubleSpinBox;
 			QDoubleSpinBox* Intensity = new QDoubleSpinBox;
 			QDoubleSpinBox* Red = new QDoubleSpinBox;
@@ -1301,14 +1337,15 @@ int main(int Count, char** Arguments)
 	if (App.arguments().contains("--smoke-test"))
 	{
 		App.setApplicationName("GameEffectEngineSmoke");
-		QSettings().remove("RecentProjects");
+		if (!App.arguments().contains("--work-load"))
+		{
+			QSettings().remove("RecentProjects");
+		}
 		if (!App.arguments().contains("--layout-restore"))
 		{
 			QSettings().remove("WorkspaceLayout");
 		}
-#ifdef GEE_GPU_PREVIEW
 		QSettings().setValue("PreviewApi", App.arguments().contains("--gpu") ? App.arguments().last() : QString("CPU"));
-#endif
 		QSettings().setValue("DisplayLanguage", "ja-JP");
 	}
 #endif
