@@ -1,3 +1,6 @@
+#include "../../Source/Editor/Private/CurveEditor.h"
+#include "../../Source/Editor/Private/Localization.h"
+#include <QTextStream>
 #include <QAction>
 #include <QComboBox>
 #include <QItemSelectionModel>
@@ -242,7 +245,7 @@ namespace GEE::Editor
 		if (bLoadWork || bLoadEffects || bLoadArea)
 		{
 			QMenu* Menu = Window.findChild<QMenu*>("RecentMenu");
-			if (!Menu || Menu->actions().size() != 1)
+			if (!Menu || Menu->actions().size() != (bLoadArea ? 2 : 1))
 			{
 				return 68;
 			}
@@ -268,7 +271,18 @@ namespace GEE::Editor
 				{
 					return 102;
 				}
-				return Window.close() ? 0 : 103;
+				QFile Report(QApplication::applicationDirPath() + "/M4.txt");
+				if (!Report.open(QIODevice::ReadOnly))
+				{
+					return 120;
+				}
+				const QByteArray Results = Report.readAll();
+				if (!Window.close())
+				{
+					return 103;
+				}
+				// 再起動後の画像照合まで済ませてから失敗項目を返す。
+				return Results.contains("FAIL") ? 121 : 0;
 			}
 			if (bLoadEffects)
 			{
@@ -387,7 +401,67 @@ namespace GEE::Editor
 				{
 					return 92;
 				}
+				QString Results;
+				QTextStream Log(&Results);
+				const auto Check = [&](const QString& Name, bool bPassed)
+				{
+					Log << Name << (bPassed ? " PASS\n" : " FAIL\n");
+				};
+				// 無変更の確定後も一度の Undo でキー追加前に戻る。
+				QTimer::singleShot(0, &Window, []()
+				{
+					QApplication::activeModalWidget()->findChild<QPushButton*>("ApplyKey")->click();
+				});
+				Curve->click();
 				Undo->trigger();
+				const bool bSingleUndo = Read() == Third;
+				Check("SingleUndo", bSingleUndo);
+				if (!bSingleUndo)
+				{
+					Undo->trigger();
+				}
+				// 表示桁数より精密なキーを使い、確定した命令の全フィールドを照合する。
+				using namespace Core;
+				using namespace Editing;
+				FLocalization Strings;
+				FEffectLayer Layer;
+				Layer.LayerId.Value = "sample";
+				FEffectKey Original{{"a"}, 0., .123456789123, EInterpolationMode::Bezier, {}};
+				Original.Handles.emplace()[0] = {.25, .9123456789};
+				(*Original.Handles)[1] = {.75, 1.};
+				Layer.Tracks.push_back({"surface.opacity", ETimeAxis::Seconds,
+				    {Original, FEffectKey{{"b"}, 1., 1., EInterpolationMode::Linear, {}}}});
+				const FProperty Property{"surface.opacity", "ratio", FValue{1.}, 0., 1.};
+				for (int Case = 0; Case < 3; ++Case)
+				{
+					QTimer::singleShot(0, &Window, [Case]()
+					{
+						QWidget* Dialog = QApplication::activeModalWidget();
+						if (Case == 1)
+						{
+							Dialog->findChild<QComboBox*>("KeySelection")->setCurrentIndex(1);
+						}
+						if (Case == 2)
+						{
+							Dialog->findChild<QDoubleSpinBox*>("KeyValue")->setValue(.5);
+						}
+						Dialog->findChild<QPushButton*>("ApplyKey")->click();
+					});
+					const std::optional<FCommand> Command = EditCurve(&Window, Strings, Layer, Property, "Opacity", 0., 2.);
+					FEffectKey Wanted = Original;
+					if (Case == 2)
+					{
+						Wanted.Value = .5;
+					}
+					const FPutKey* Put = Command ? std::get_if<FPutKey>(&*Command) : nullptr;
+					if (Put)
+					{
+						Log << "mode=" << static_cast<int>(Put->Key.Interpolation) << " handles="
+						    << Put->Key.Handles.has_value() << " value=" << QString::number(Put->Key.Value, 'g', 16) << " ";
+					}
+					Check(Case == 0 ? "SameTime" : Case == 1 ? "Precision" : "ValueOnly",
+					      Put ? Put->Key == Wanted : !Command && Case != 2);
+				}
 				if (Read() != Third)
 				{
 					return 93;
@@ -438,8 +512,48 @@ namespace GEE::Editor
 					return 99;
 				}
 				Redo->trigger();
+				if (Read() != Textured)
+				{
+					return 95;
+				}
+				Undo->trigger();
+				const QString Root = QApplication::applicationDirPath();
+				const QString Alternate = Root + "/Effects/Second.gee.json";
+				QTimer::singleShot(0, &Window, [Alternate]()
+				{
+					QFileDialog* Dialog = qobject_cast<QFileDialog*>(QApplication::activeModalWidget());
+					if (Dialog)
+					{
+						Dialog->selectFile(Alternate);
+						static_cast<QDialog*>(Dialog)->accept();
+					}
+				});
+				for (QAction* Action : Window.findChildren<QAction*>())
+				{
+					if (Action->shortcut() == QKeySequence(QKeySequence::SaveAs))
+					{
+						Action->trigger();
+						break;
+					}
+				}
+				if (!QFileInfo::exists(Alternate) || !Redo->isEnabled())
+				{
+					return 122;
+				}
+				Redo->trigger();
+				const QImage Restored = Read();
+				Check("ImageAssignment", Image->currentIndex() == 1);
+				Check("PixelsAfterRedo", Restored == Textured);
 				Save->trigger();
-				return Read() == Textured && Textured.save(Reference) && Window.close() ? 0 : 95;
+				Check("PixelsAfterSave", Read() == Textured);
+				QFile Report(Root + "/M4.txt");
+				Log.flush();
+				if (!Report.open(QIODevice::WriteOnly) || Report.write(Results.toUtf8()) != Results.size() ||
+				    !Textured.save(Root + "/Before.png") || !Restored.save(Root + "/After.png"))
+				{
+					return 123;
+				}
+				return Textured.save(Reference) && Window.close() ? 0 : 95;
 			}
 			if (Rows->rowCount() != 1 || Count->value() != 64 || Scale->value() != 0.125 || Red->value() != 0.25)
 			{
