@@ -36,19 +36,24 @@ M1a の作品入出力に、[M1b の共通編集](design/architecture/editor-app
 
 [描画単体試験](../validation/rendering/README.md)で3 APIの固定入力、Compute と間接描画、提示前の色、リサイズを確認する。ソフトウェア描画の CI と実機記録を分ける。[PR #16](https://github.com/DarumaPPAP/GameEffectEngine/pull/16) で実機の3 API と D3D11 再選択の計208件を照合し、CPU 転送と Compute を比較した。今回の M3 着手条件から RenderDoc 検証を外す。内部の同期・命令列は未確認。
 
-[Editor 接続の検証版](../Source/Editor/README.md#gpu-描画の検証版)は既定の CPU 表示を残し、実作品の CPU 評価結果を選択した API で描画する。描画ライブラリの正式採用、一般作品の Compute 化、M3 完了の判定は含まない。
+[Editor の GPU プレビュー](../Source/Editor/README.md#gpu-プレビュー)は実作品の CPU 評価結果を選択した API で描画する。一般作品の Compute 化は別に扱う。
 
-### M3 パネル配置の復元
+### M3 1層の統合
 
-パネルの配置と開閉状態をユーザー設定で保持する。別プロセスでの復元、閉じたパネルに対する Undo、標準配置への復帰と Redo を Windows CI で確認する。実機での IME・DPI、GUI 比較と採否は別途確認する。
+[PR #17](https://github.com/DarumaPPAP/GameEffectEngine/pull/17) では Qt Widgets と DiligentCore を制作環境に使用する。新規設定と旧 CPU 表示設定は D3D12。作品に独自 UI や描画 SDK の型を持ち込まない。手動での IME 候補位置、異なる倍率の物理モニター間移動、実機 Editor 操作をマージ条件から分離した。[比較と判定範囲](design/gui-rendering/evaluation.md#m3-の採用判断)に従い、実機未確認の項目は初版判定までに確認する。
+
+1層を作成し、個数・スケール・色を変更して保存する。別プロセスで読み込み、値と同じ時刻・視点の画像を照合する。日本語入力イベント、変換中の操作、150% と 200% の起動倍率も自動試験に含める。
+
+
+パネルの配置と開閉状態をユーザー設定で保持する。別プロセスでの復元、閉じたパネルに対する Undo、標準配置への復帰と Redo を Windows CI で確認する。
 
 ## 判定と見直し
 
-各段階で対象コミット、実行環境、入力、期待値、実際の結果、ログまたはキャプチャ、未達項目を残す。自動試験の成功と実機操作の結果を別に記録する。性能目標と既定APIはM3の基準計測とM6〜M7の高負荷作例から提案し、M8前に判断する。未検証を合格に繰り上げない。
+各段階で対象コミット、実行環境、入力、期待値、実際の結果、ログまたはキャプチャ、未達項目を残す。自動試験の成功と実機操作の結果を別に記録する。性能目標と既定APIの見直しはM3の基準計測とM6〜M7の高負荷作例から提案し、M8前に判断する。未検証を合格に繰り上げない。
 
 Editor完成後に限り、Unity 6・URP・Windowsで[専用ランタイムとVFX Graph変換](design/architecture/boundaries.md)を比較する。Shurikenは使用しない。Unreal Engine・Godotはさらに後続。いずれも制作の正本と操作体系を変更しない。
 
 
 ### UI の先行確認
 
-M1 の編集と時刻評価を使い、M2 完了前に [Windows Editor 先行版](../Source/Editor/README.md)で配置・入力・保存を確認する。Qt の依存を Editor ターゲットに限定し、簡易表示は M2 の GPU 経路と交換する。正式な GUI 選定と M3 の統合条件は維持する。
+M1 の編集と時刻評価を使い、M2 完了前に [Windows Editor 先行版](../Source/Editor/README.md)で配置・入力・保存を確認する。Qt の依存を Editor ターゲットに限定し、M3 で簡易表示を廃止した。

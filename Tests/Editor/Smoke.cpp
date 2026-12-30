@@ -441,6 +441,29 @@ namespace GEE::Editor
 			return 14;
 		}
 		const QString LayerName = Name->text();
+		Name->setCursorPosition(int(LayerName.size()));
+		QInputMethodEvent ComposeName("ひばな", {});
+		QApplication::sendEvent(Name, &ComposeName);
+		QKeyEvent Enter(QEvent::KeyPress, Qt::Key_Return, Qt::NoModifier);
+		QApplication::sendEvent(Name, &Enter);
+		if (Name->text() != LayerName || Window.windowTitle() != Unchanged)
+		{
+			return 73;
+		}
+		QInputMethodEvent CommitName;
+		CommitName.setCommitString("・試験");
+		QApplication::sendEvent(Name, &CommitName);
+		QKeyEvent Confirm(QEvent::KeyPress, Qt::Key_Return, Qt::NoModifier);
+		QApplication::sendEvent(Name, &Confirm);
+		if (Name->text() != LayerName + "・試験" || Window.windowTitle() == Unchanged)
+		{
+			return 74;
+		}
+		Undo->trigger();
+		if (Name->text() != LayerName || Window.windowTitle() != Unchanged)
+		{
+			return 75;
+		}
 		Lock->click();
 		QInputMethodEvent Preedit("ひ", {});
 		QApplication::sendEvent(Search, &Preedit);
