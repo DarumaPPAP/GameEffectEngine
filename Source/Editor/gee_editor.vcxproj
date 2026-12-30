@@ -26,10 +26,10 @@
     <QtSuffix Condition="'$(Configuration)'=='Debug'">d</QtSuffix>
     <LocalDebuggerWorkingDirectory>$(GeeRoot)</LocalDebuggerWorkingDirectory>
   </PropertyGroup>
-  <ItemDefinitionGroup Condition="'$(GeeGpuPreview)'=='true'">
+  <ItemDefinitionGroup>
     <ClCompile>
       <AdditionalIncludeDirectories>$(GeeRoot)Source\Rendering\Public;$(DiligentRoot);%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
-      <PreprocessorDefinitions>GEE_GPU_PREVIEW;PLATFORM_WIN32=1;DILIGENT_D3D11_SHARED=1;DILIGENT_D3D12_SHARED=1;DILIGENT_VK_SHARED=1;WIN32_LEAN_AND_MEAN;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <PreprocessorDefinitions>PLATFORM_WIN32=1;DILIGENT_D3D11_SHARED=1;DILIGENT_D3D12_SHARED=1;DILIGENT_VK_SHARED=1;WIN32_LEAN_AND_MEAN;%(PreprocessorDefinitions)</PreprocessorDefinitions>
     </ClCompile>
   </ItemDefinitionGroup>
   <ItemDefinitionGroup>
@@ -47,7 +47,7 @@
   </ItemDefinitionGroup>
   <ItemGroup>
     <ClCompile Include="Private\Editor.cpp" />
-    <ClCompile Include="..\Rendering\Private\PreviewRenderer.cpp" Condition="'$(GeeGpuPreview)'=='true'" />
+    <ClCompile Include="..\Rendering\Private\PreviewRenderer.cpp" />
     <ClCompile Include="Private\ProjectSetup.cpp" />
     <ClInclude Include="Private\ProjectSetup.h" />
     <ClCompile Include="Private\Localization.cpp" />
@@ -78,9 +78,12 @@
   <Target Name="CheckQt" BeforeTargets="PrepareForBuild">
     <Error Condition="!Exists('$(QTDIR)\lib\Qt6Widgets$(QtSuffix).lib')" Text="Set QTDIR to the Qt 6 MSVC x64 kit directory." />
   </Target>
-  <Target Name="StageGpu" AfterTargets="Build" Condition="'$(GeeGpuPreview)'=='true'">
-    <Error Condition="'$(Configuration)'!='Release'" Text="GPU preview requires Release x64." />
-    <Copy SourceFiles="..\Rendering\Private\Preview.hlsl;$(GeeRoot)build\engines\GraphicsEngineD3D11_64r.dll;$(GeeRoot)build\engines\GraphicsEngineD3D12_64r.dll;$(GeeRoot)build\engines\GraphicsEngineVk_64r.dll" DestinationFolder="$(OutDir)" />
+  <Target Name="StageGpu" AfterTargets="Build">
+    <PropertyGroup>
+      <EngineSuffix Condition="'$(Configuration)'=='Debug'">d</EngineSuffix>
+      <EngineSuffix Condition="'$(Configuration)'=='Release'">r</EngineSuffix>
+    </PropertyGroup>
+    <Copy SourceFiles="..\Rendering\Private\Preview.hlsl;$(GeeRoot)build\engines\GraphicsEngineD3D11_64$(EngineSuffix).dll;$(GeeRoot)build\engines\GraphicsEngineD3D12_64$(EngineSuffix).dll;$(GeeRoot)build\engines\GraphicsEngineVk_64$(EngineSuffix).dll" DestinationFolder="$(OutDir)" />
   </Target>
   <Target Name="StageEditor" AfterTargets="Build">
     <ItemGroup>

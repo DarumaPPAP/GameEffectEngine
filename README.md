@@ -4,7 +4,7 @@
 
 プロジェクトが変わっても、デザイナーは使い慣れた画面でエフェクトを作り、調整を続けられます。ゲームエンジンごとのデータ変換や描画設定はツールと連携機能が引き受ける設計です。
 
-**Windows向けEditorの作品読込・保存（M1a）、[編集セッション（M1b）](docs/design/architecture/editor-application.md#m1b)、[指定時刻の CPU 評価（M1c）](docs/design/effects/simulation.md#m1c)を実装しています。** Visual Studio 2026で [GameEffectEngine.slnx](GameEffectEngine.slnx) を開き、x64のDebugまたはReleaseでビルドできます。[画面なしのテスト手順](docs/development/verification.md)で動作を確認できます。[Release の基準測定](docs/development/m1-baseline.md)も記録しました。[Windows Editor先行版](Source/Editor/README.md)では、M2に先行して編集操作とCPUによる簡易表示を確認できます。Actions の Windows Editor Preview から GameEffectEngineEditor-Windows-x64 を取得し、全展開して起動してください。
+**Windows向けEditorの作品読込・保存（M1a）、[編集セッション（M1b）](docs/design/architecture/editor-application.md#m1b)、[指定時刻の CPU 評価（M1c）](docs/design/effects/simulation.md#m1c)を実装しています。** Visual Studio 2026で [GameEffectEngine.slnx](GameEffectEngine.slnx) を開き、x64のDebugまたはReleaseでビルドできます。[画面なしのテスト手順](docs/development/verification.md)で動作を確認できます。[Release の基準測定](docs/development/m1-baseline.md)も記録しました。[Windows Editor先行版](Source/Editor/README.md)では D3D11・D3D12・Vulkan で作品を表示します。Actions の M2 rendering から GameEffectEngine-Windows-x64 を取得し、全展開して起動してください。
 
 [仕様書・設計書 Index](docs/README.md) · [Editorの初版仕様と完成条件](docs/editor.md) · [画面設計](docs/design/editor-ui/workspace.md) · [表現範囲と8つの作例](docs/spec/effects/scope.md)
 
@@ -25,7 +25,7 @@
 
 初版では既存のGUIライブラリを使い、タイムラインなどを後から独自UIに置き換えられるようにします。[手動操作とAIで共有する編集処理](docs/design/architecture/editor-application.md)は、画面を開かずに検証できる構成を目指します。
 
-Windows版のプレビューは[Direct3D 11・Direct3D 12・Vulkan](docs/design/gui-rendering/backends.md)を対象とします。3種類とも実装・実機検証はこれからです。
+Windows版のプレビューは[Direct3D 11・Direct3D 12・Vulkan](docs/design/gui-rendering/backends.md)を対象とします。既定は D3D12 です。実機で照合したのは描画単体試験です。[Editor の検証範囲](docs/design/gui-rendering/evaluation.md#m3-の採用判断)も確認してください。
 
 ## 開発の順序
 

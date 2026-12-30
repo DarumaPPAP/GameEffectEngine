@@ -1,4 +1,4 @@
-# GUIと描画技術の選定案
+# GUIと描画技術の選定
 
 [総合Index](../../README.md) · [この分野の設計書一覧](README.md) · [対応する仕様](../../spec/gui-rendering/preview.md)
 
@@ -10,7 +10,22 @@
 
 GameEffectEngine本体は **C++23** で開発する。Visual Studio 2026、MSVC v145（Build Tools 14.52以降）、MSBuildを使う。Windows向けの初版ではVisual Studioのプロジェクトを直接管理し、生成ツールの版や追加のPATH設定に製品ビルドを依存させない。[MSVCの正式な言語モード](https://learn.microsoft.com/en-us/cpp/overview/what-s-new-for-msvc?view=msvc-180)と[製品ビルドの確認手順](../../development/verification.md)に従う。
 
-[技術試作](../../../validation/editor-stack/README.md)は再現用にCMake構成を維持する。GUIなしの編集テストと描画試作は分離する。[Qt と DiligentCore の接続試験](../../../Source/Editor/README.md#gpu-描画の検証版)を通常版と別に用意し、正式採用の判断には製品構成での統合と配布条件の確認も含める。
+[技術試作](../../../validation/editor-stack/README.md)は再現用にCMake構成を維持する。GUIなしの編集テストと描画試作は分離する。[Editor](../../../Source/Editor/README.md#gpu-プレビュー) の通常構成で Qt と DiligentCore を接続する。
+
+## M3 の採用判断
+
+Windows 制作画面には Qt 6 Widgets、描画には DiligentCore を採用する。Dear ImGui は独立試作に留める。初版全体のリリース判定は M8 で行う。
+
+| 対象 | 比較方法と判断 |
+| --- | --- |
+| 共通操作 | [試作](../../../validation/editor-stack/README.md)では同じ1層で 128 → 64、時刻84を保持し、サイズ20と色 ffcc55 に変更。各 GUI から別プロセスに保存値を引き渡す。ここでは OS 入力、描画速度、製品形式の互換性を比較しない。 |
+| Qt | 既存の入力欄、ドック、翻訳、独自時間軸を同じ編集セッションへ接続済み。追加した試験では製品 JSON で個数64、X スケール0.125、赤0.25を復元し、D3D12 の画像を照合する。Qt の再配布物は [同梱物](../../../Source/Editor/README.md#同梱物) に記載。 |
+| Dear ImGui | 独立試作では描画データまで生成する。制作画面で併用するには追加の入力経路、文字表示、描画先とフォーカス連携の実装が必要。現時点で導入する機能上の利点を確認できず、製品にはリンクしない。 |
+| DiligentCore | 3 API で同じ描画側の実装とシェーダーを使用。Qt は表示先、ガイドと入力を担当する。外部 DLL の準備・告知が必要だが、現在の要件に対して API ごとの自作 RHI は不要。 |
+
+旧 CPU プレビューを廃止し、[M2 の固定入力計測](https://github.com/DarumaPPAP/GameEffectEngine/pull/16)で完了待ちを含む時間が安定していた D3D12 を Windows の初期値とする。Vulkan との差を一般化しない。一般作品のシミュレーションは引き続き CPU で行う。
+
+[PR #17 の CI](https://github.com/DarumaPPAP/GameEffectEngine/pull/17/checks)は Windows のソフトウェア描画で実施する。合成した変換中の Space・Enter・Esc、言語切替の保留と確定、D3D12 の倍率指定起動とドック再接続を検査する。実機の IME 候補位置・確定、倍率の違うモニター間のドラッグ追従、実 GPU での Editor 操作は未確認。初版の手動試験では英語表示で「火花」を入力し、候補位置と再生停止を確認してからウィンドウを別倍率へ移し、再描画、選択・時刻と Undo を照合する。
 
 ## 試作候補
 

@@ -1,6 +1,7 @@
 #pragma once
 #include <optional>
 #include <sstream>
+#include <fstream>
 #include <string>
 
 #if defined(_MSC_VER) && (_MSC_FULL_VER < 195237029 || _MSVC_LANG <= 202002L)
@@ -27,6 +28,19 @@ struct Session {
         layer = value;
         next.reset();
         return true;
+    }
+
+    // 両候補で同じ1層を保存し、別プロセスから値を照合する。
+    bool save(const char* path) const {
+        std::ofstream file(path);
+        file << layer.count << ' ' << layer.size << ' ' << layer.color;
+        file.close();
+        return !file.fail();
+    }
+
+    bool restore(const char* path) {
+        std::ifstream file(path);
+        return (file >> layer.count >> layer.size >> layer.color) && layer == Layer{64, 20, 0xffcc55};
     }
 
     bool verify() {

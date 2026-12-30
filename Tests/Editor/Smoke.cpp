@@ -1,4 +1,6 @@
 #include <QAction>
+#include <QKeyEvent>
+#include <QPainter>
 #include <QDockWidget>
 #include <QImage>
 #include <QMouseEvent>
@@ -51,6 +53,36 @@ namespace GEE::Editor
 		{
 			return 3;
 		}
+		QWidget* Canvas = Window.findChild<QWidget*>("Viewport");
+		QAction* Selected = Window.findChild<QAction*>("Api" + QSettings().value("PreviewApi").toString());
+		if (!Canvas || Window.findChild<QAction*>("ApiCPU") || !Selected || !Selected->isChecked() ||
+		    (!QApplication::arguments().contains("--gpu") && Selected->objectName() != "ApiD3D12"))
+		{
+			return 65;
+		}
+		const auto Read = [Canvas]()
+		{
+			Canvas->setProperty("PreviewImage", QVariant());
+			Canvas->setProperty("ReadPreview", true);
+			Canvas->repaint();
+			QApplication::processEvents();
+			Canvas->setProperty("ReadPreview", false);
+			return Canvas->property("PreviewImage").value<QImage>();
+		};
+		// ネイティブ表示先は QWidget の画像に含まれないため、実際の描画結果を重ねる。
+		const auto Capture = [&](const QString& Path)
+		{
+			QPixmap Shot = Window.grab();
+			const QImage Image = Read();
+			if (Image.isNull())
+			{
+				return false;
+			}
+			QPainter Painter(&Shot);
+			Painter.drawImage(QRect(Canvas->mapTo(&Window, QPoint()), Canvas->size()), Image);
+			Painter.end();
+			return Shot.save(Path);
+		};
 		const bool bSaveLayout = QApplication::arguments().contains("--layout-save");
 		if (bSaveLayout || QApplication::arguments().contains("--layout-restore"))
 		{
@@ -92,7 +124,6 @@ namespace GEE::Editor
 			Redo->trigger();
 			return Count->value() == (Original == 4 ? 5 : 4) ? 0 : 64;
 		}
-#ifdef GEE_GPU_PREVIEW
 		if (QApplication::arguments().contains("--gpu"))
 		{
 			Sample->trigger();
@@ -102,9 +133,9 @@ namespace GEE::Editor
 			QRadioButton* Front = Window.findChild<QRadioButton*>("Front");
 			QRadioButton* Perspective = Window.findChild<QRadioButton*>("Perspective");
 			QCheckBox* Grid = Window.findChild<QCheckBox*>("Grid");
-			QAction* Cpu = Window.findChild<QAction*>("ApiCPU");
+			QAction* NextApi = Window.findChild<QAction*>(Selected->objectName() == "ApiD3D12" ? "ApiVulkan" : "ApiD3D12");
 			QDockWidget* Dock = Window.findChild<QDockWidget*>();
-			if (!View || !Perspective || !Front || !Grid || !Cpu || !Dock || !Perspective->isChecked())
+			if (!View || !Perspective || !Front || !Grid || !NextApi || !Dock || !Perspective->isChecked())
 			{
 				return 40;
 			}
@@ -112,24 +143,19 @@ namespace GEE::Editor
 			{
 				View->repaint();
 				QApplication::processEvents();
-				Cpu->trigger();
+				NextApi->trigger();
 				return View->property("RenderStatus").toInt() == 3 &&
-				    QSettings().value("PreviewApi").toString() == "CPU" && Count->isEnabled() ? 0 : 52;
+				    QSettings().value("PreviewApi").toString() == NextApi->objectName().mid(3) && Count->isEnabled() ? 0 : 52;
 			}
 			Grid->setChecked(false);
-			const auto Read = [View]()
-			{
-				View->setProperty("PreviewImage", QVariant());
-				View->setProperty("ReadPreview", true);
-				View->repaint();
-				QApplication::processEvents();
-				View->setProperty("ReadPreview", false);
-				return View->property("PreviewImage").value<QImage>();
-			};
 			const QImage Before = Read();
-			if (Before.isNull())
+			if (Before.isNull() || Before.size() != View->size() * View->devicePixelRatioF())
 			{
 				return 41 + View->property("RenderStatus").toInt();
+			}
+			if (QApplication::arguments().contains("--scaled") && View->devicePixelRatioF() < 1.49)
+			{
+				return 66;
 			}
 			const QString Api = QApplication::arguments().last();
 			if (!Before.save(QApplication::applicationDirPath() + "/" + Api + ".png"))
@@ -169,18 +195,56 @@ namespace GEE::Editor
 			}
 			Perspective->click();
 			Window.resize(1100, 740);
+			Dock->setFloating(true);
 			Dock->hide();
 			QApplication::processEvents();
+			Dock->setFloating(false);
 			Dock->show();
+			QApplication::processEvents();
 			const QImage Resized = Read();
 			if (Resized.isNull() || Resized.size() == Before.size())
 			{
 				return 50;
 			}
-			Cpu->trigger();
-			return QSettings().value("PreviewApi").toString() == "CPU" && Seek->value() == 4700 ? 0 : 51;
+			NextApi->trigger();
+			return QSettings().value("PreviewApi").toString() == NextApi->objectName().mid(3) && Seek->value() == 4700 ? 0 : 51;
 		}
-#endif
+		QDoubleSpinBox* Scale = Window.findChild<QDoubleSpinBox*>("ScaleX");
+		QDoubleSpinBox* Red = Window.findChild<QDoubleSpinBox*>("Red");
+		const QString Reference = QApplication::applicationDirPath() + "/Reference.png";
+		if (!Scale || !Red)
+		{
+			return 67;
+		}
+		const bool bSaveWork = QApplication::arguments().contains("--work-save");
+		const bool bLoadWork = QApplication::arguments().contains("--work-load");
+		if (bSaveWork || bLoadWork)
+		{
+			// ドック寸法に依存せず、同じ投影条件で保存前後の全画素を照合する。
+			Canvas->setFixedSize(480, 270);
+		}
+		if (bLoadWork)
+		{
+			QMenu* Menu = Window.findChild<QMenu*>("RecentMenu");
+			if (!Menu || Menu->actions().size() != 1)
+			{
+				return 68;
+			}
+			Menu->actions().first()->trigger();
+			Seek->setValue(500);
+			QApplication::processEvents();
+			if (Rows->rowCount() != 1 || Count->value() != 64 || Scale->value() != 0.125 || Red->value() != 0.25)
+			{
+				return 69;
+			}
+			const QImage Expected(Reference);
+			const QImage Actual = Read();
+			if (Expected.isNull() || Actual.isNull() || Expected.size() != Actual.size())
+			{
+				return 76;
+			}
+			return Actual == Expected.convertToFormat(QImage::Format_RGBA8888) ? 0 : 77;
+		}
 		const QFontMetrics Font = Halve->fontMetrics();
 		if (!Font.inFont(QChar(u'火')) || !Font.inFont(QChar(u'レ')) || !Font.inFont(QChar(u'A')))
 		{
@@ -246,7 +310,6 @@ namespace GEE::Editor
 		QApplication::processEvents();
 		QRadioButton* Perspective = Window.findChild<QRadioButton*>("Perspective");
 		QRadioButton* Front = Window.findChild<QRadioButton*>("Front");
-		QWidget* Canvas = Window.findChild<QWidget*>("Viewport");
 		QCheckBox* Grid = Window.findChild<QCheckBox*>("Grid");
 		if (!Perspective || !Perspective->isChecked() || !Front || !Canvas || !Grid)
 		{
@@ -254,7 +317,7 @@ namespace GEE::Editor
 		}
 		if (!bRejectedZero || Home->isVisible() || Rows->rowCount() || Seek->value() ||
 		    Count->isEnabled() || Halve->isEnabled() || !Save->isEnabled() ||
-		    !Window.grab().save(Directory + "/Empty.png"))
+		    !Capture(Directory + "/Empty.png"))
 		{
 			return 20;
 		}
@@ -263,7 +326,8 @@ namespace GEE::Editor
 		{
 			return 21;
 		}
-		const QString Path = Temp.filePath("Empty.gee.json");
+		const QSize BeforeSave = Canvas->size();
+		const QString Path = bSaveWork ? Directory + "/OneLayer.gee.json" : Temp.filePath("Empty.gee.json");
 		QApplication::setAttribute(Qt::AA_DontUseNativeDialogs);
 		QTimer::singleShot(0, &Window, [Path]()
 		{
@@ -275,6 +339,11 @@ namespace GEE::Editor
 			}
 		});
 		Save->trigger();
+		QApplication::processEvents();
+		if (BeforeSave != Canvas->size())
+		{
+			return 78;
+		}
 		QFile Saved(Path);
 		if (!Saved.open(QIODevice::ReadOnly))
 		{
@@ -292,6 +361,21 @@ namespace GEE::Editor
 		if (Presets.size() != 3)
 		{
 			return 24;
+		}
+		if (bSaveWork)
+		{
+			Presets.first()->click();
+			Seek->setValue(500);
+			Count->setValue(64);
+			const QImage Initial = Read();
+			Scale->setValue(0.125);
+			const QImage Scaled = Read();
+			Red->setValue(0.25);
+			const QImage Edited = Read();
+			Save->trigger();
+			QApplication::processEvents();
+			return Initial.isNull() || Scaled.isNull() || Initial == Scaled || Scaled == Edited ||
+			    Read() != Edited || !Edited.save(Reference) || !Window.close() ? 70 : 0;
 		}
 		for (QPushButton* Preset : Presets)
 		{
@@ -331,13 +415,13 @@ namespace GEE::Editor
 		Seek->setValue(4700);
 		QApplication::processEvents();
 		const double Before = Count->value();
-		if (Before <= 0 || !Window.grab().save(QApplication::applicationDirPath() + "/Preview.png"))
+		if (Before <= 0 || !Capture(Directory + "/Preview.png"))
 		{
 			return 4;
 		}
 		// グリッドを消して、視点操作で作品自体の投影が変わることを確認する。
 		Grid->click();
-		const QImage DefaultView = Canvas->grab().toImage();
+		const QImage DefaultView = Read();
 		const auto Mouse = [Canvas](QEvent::Type Type, QPointF Point, Qt::MouseButton Button, Qt::MouseButtons Buttons)
 		{
 			QMouseEvent Event(Type, Point, Canvas->mapToGlobal(Point), Button, Buttons, Qt::NoModifier);
@@ -346,24 +430,24 @@ namespace GEE::Editor
 		Mouse(QEvent::MouseButtonPress, {80, 90}, Qt::LeftButton, Qt::LeftButton);
 		Mouse(QEvent::MouseMove, {170, 125}, Qt::NoButton, Qt::LeftButton);
 		Mouse(QEvent::MouseButtonRelease, {170, 125}, Qt::LeftButton, Qt::NoButton);
-		const QImage Rotated = Canvas->grab().toImage();
+		const QImage Rotated = Read();
 		const QString Unchanged = Window.windowTitle();
-		if (Rotated == DefaultView)
+		if (DefaultView.isNull() || Rotated.isNull() || Rotated == DefaultView)
 		{
 			return 32;
 		}
 		Front->click();
-		if (!Front->isChecked() || Canvas->grab().toImage() == Rotated)
+		if (!Front->isChecked() || Read() == Rotated)
 		{
 			return 33;
 		}
 		Perspective->click();
-		if (Canvas->grab().toImage() != Rotated)
+		if (Read() != Rotated)
 		{
 			return 34;
 		}
 		Mouse(QEvent::MouseButtonDblClick, {80, 90}, Qt::LeftButton, Qt::LeftButton);
-		if (Canvas->grab().toImage() != DefaultView || Seek->value() != 4700 || Window.windowTitle() != Unchanged)
+		if (Read() != DefaultView || Seek->value() != 4700 || Window.windowTitle() != Unchanged)
 		{
 			return 35;
 		}
@@ -376,18 +460,61 @@ namespace GEE::Editor
 			return 14;
 		}
 		const QString LayerName = Name->text();
+		Name->setCursorPosition(int(LayerName.size()));
+		QInputMethodEvent ComposeName("ひばな", {});
+		QApplication::sendEvent(Name, &ComposeName);
+		QKeyEvent Enter(QEvent::KeyPress, Qt::Key_Return, Qt::NoModifier);
+		QApplication::sendEvent(Name, &Enter);
+		if (Name->text() != LayerName || Window.windowTitle() != Unchanged)
+		{
+			return 73;
+		}
+		QInputMethodEvent CommitName;
+		CommitName.setCommitString("・試験");
+		QApplication::sendEvent(Name, &CommitName);
+		QKeyEvent Confirm(QEvent::KeyPress, Qt::Key_Return, Qt::NoModifier);
+		QApplication::sendEvent(Name, &Confirm);
+		if (Name->text() != LayerName + "・試験" || Window.windowTitle() == Unchanged)
+		{
+			return 74;
+		}
+		Undo->trigger();
+		if (Name->text() != LayerName || Window.windowTitle() != Unchanged)
+		{
+			return 75;
+		}
 		Lock->click();
 		QInputMethodEvent Preedit("ひ", {});
 		QApplication::sendEvent(Search, &Preedit);
+		QAction* Play = Window.findChild<QAction*>("Play");
+		QObject Listener;
+		int Triggered = 0;
+		if (!Play)
+		{
+			return 71;
+		}
+		QObject::connect(Play, &QAction::triggered, &Listener, [&Triggered]() { ++Triggered; });
+		for (const Qt::Key Key : {Qt::Key_Space, Qt::Key_Return, Qt::Key_Enter, Qt::Key_Escape})
+		{
+			QKeyEvent Override(QEvent::ShortcutOverride, Key, Qt::NoModifier);
+			QApplication::sendEvent(Search, &Override);
+			QKeyEvent Press(QEvent::KeyPress, Key, Qt::NoModifier);
+			QApplication::sendEvent(Search, &Press);
+			if (!Override.isAccepted() || !Press.isAccepted() || Triggered || Seek->value() != 4700)
+			{
+				return 72;
+			}
+		}
 		English->trigger();
 		if (Lock->text() != "ロック")
 		{
 			return 15;
 		}
 		QInputMethodEvent Done;
+		Done.setCommitString("火花");
 		QApplication::sendEvent(Search, &Done);
 		QApplication::processEvents();
-		if (!Lock->isChecked() || Lock->text() != "Lock" || QSettings().value("DisplayLanguage").toString() != "en-US")
+		if (Search->text() != "火花" || !Lock->isChecked() || Lock->text() != "Lock" || QSettings().value("DisplayLanguage").toString() != "en-US")
 		{
 			return 12;
 		}
@@ -409,7 +536,7 @@ namespace GEE::Editor
 		QApplication::processEvents();
 		if (!Perspective->isChecked() || !Accept->isEnabled() || Accept->text() != "Apply" || Seek->value() != 5000 ||
 		    Count->value() != 24 || Name->text() != LayerName || Window.windowTitle() != Title ||
-		    !Window.grab().save(QApplication::applicationDirPath() + "/English.png"))
+		    !Capture(Directory + "/English.png"))
 		{
 			return 13;
 		}
