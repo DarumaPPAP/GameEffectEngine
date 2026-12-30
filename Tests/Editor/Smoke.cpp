@@ -51,6 +51,47 @@ namespace GEE::Editor
 		{
 			return 3;
 		}
+		const bool bSaveLayout = QApplication::arguments().contains("--layout-save");
+		if (bSaveLayout || QApplication::arguments().contains("--layout-restore"))
+		{
+			QDockWidget* Controls = Window.findChild<QDockWidget*>("Controls");
+			QDockWidget* Timeline = Window.findChild<QDockWidget*>("Timeline");
+			QAction* Reset = Window.findChild<QAction*>("ResetLayout");
+			if (!Controls || !Timeline || !Reset || Controls->isVisible() || Timeline->isVisible())
+			{
+				return 60;
+			}
+			Sample->trigger();
+			QApplication::processEvents();
+			if (bSaveLayout)
+			{
+				Window.addDockWidget(Qt::LeftDockWidgetArea, Controls);
+				Timeline->hide();
+				return Window.close() ? 0 : 61;
+			}
+			if (Window.dockWidgetArea(Controls) != Qt::LeftDockWidgetArea || !Timeline->isHidden())
+			{
+				return 62;
+			}
+			Seek->setValue(4700);
+			const double Original = Count->value();
+			const int Row = Rows->currentRow();
+			const QString Title = Window.windowTitle();
+			Count->setValue(Original == 4 ? 5 : 4);
+			Controls->setFloating(true);
+			Controls->close();
+			Undo->trigger();
+			Reset->trigger();
+			QApplication::processEvents();
+			if (!Timeline->isVisible() || !Controls->isVisible() || Controls->isFloating() ||
+			    Window.dockWidgetArea(Controls) != Qt::RightDockWidgetArea || Seek->value() != 4700 ||
+			    Rows->currentRow() != Row || Count->value() != Original || Window.windowTitle() != Title)
+			{
+				return 63;
+			}
+			Redo->trigger();
+			return Count->value() == (Original == 4 ? 5 : 4) ? 0 : 64;
+		}
 #ifdef GEE_GPU_PREVIEW
 		if (QApplication::arguments().contains("--gpu"))
 		{

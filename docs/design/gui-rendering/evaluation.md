@@ -4,7 +4,7 @@
 
 ## 選定の前提
 
-初版では既存GUIライブラリを使い、WindowsのプレビューでDirect3D 11・Direct3D 12・Vulkanをすべて扱う。比較するのはGUIと、3つのAPIの違いを吸収する描画基盤（RHI）の実装方法。[個別の試作結果](../../audit.md)と、下記の正式採用条件を分ける。実機の描画性能は未計測。
+初版では既存GUIライブラリを使い、WindowsのプレビューでDirect3D 11・Direct3D 12・Vulkanをすべて扱う。比較するのはGUIと、3つのAPIの違いを吸収する描画基盤（RHI）の実装方法。[個別の試作結果](../../audit.md)と、下記の正式採用条件を分ける。[M2 固定入力の実機計測](https://github.com/DarumaPPAP/GameEffectEngine/pull/16)と Editor の実機性能は区別する。
 
 ## Windowsの開発基準
 

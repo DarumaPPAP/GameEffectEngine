@@ -281,6 +281,7 @@ namespace GEE::Editor
 				}
 #endif
 				QToolBar* Tools = BindText(addToolBar(QString()), "Tools", "windowTitle");
+				Tools->setObjectName("ProjectTools");
 				Tools->setMovable(false);
 				Tools->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
 				QLabel* Brand = new QLabel("  GameEffectEngine   ");
@@ -364,6 +365,13 @@ namespace GEE::Editor
 				BuildProject();
 				BuildControls();
 				BuildTimeline();
+				View->addSeparator();
+				QAction* ResetLayout = BindText(View->addAction(QString()), "ResetLayout");
+				ResetLayout->setObjectName("ResetLayout");
+				connect(ResetLayout, &QAction::triggered, this, [this]()
+				{
+					restoreState(DefaultLayout);
+				});
 				for (QDockWidget* Dock : ProjectDocks)
 				{
 					Dock->hide();
@@ -405,6 +413,12 @@ namespace GEE::Editor
 				if (!CanLeave())
 				{
 					Event->ignore();
+					return;
+				}
+				// 開始画面だけで終了した場合は、前回の作業配置を保持する。
+				if (Session)
+				{
+					QSettings().setValue("WorkspaceLayout", saveState());
 				}
 			}
 
@@ -1146,6 +1160,13 @@ namespace GEE::Editor
 					{
 						Dock->show();
 					}
+					// 作品を初めて開いた時点で全パネルが表示された標準配置を記録する。
+					DefaultLayout = saveState();
+					const QByteArray Layout = QSettings().value("WorkspaceLayout").toByteArray();
+					if (!Layout.isEmpty())
+					{
+						restoreState(Layout);
+					}
 				}
 				const QSignalBlocker Block(Cursor);
 				Cursor->setValue(0);
@@ -1206,6 +1227,7 @@ namespace GEE::Editor
 			QToolBar* ProjectTools = nullptr;
 			QList<QAction*> ProjectActions;
 			QList<QDockWidget*> ProjectDocks;
+			QByteArray DefaultLayout;
 			FLocalization& Strings;
 			QList<FCaption> Captions;
 			std::optional<bool> PendingLanguage;
@@ -1280,6 +1302,10 @@ int main(int Count, char** Arguments)
 	{
 		App.setApplicationName("GameEffectEngineSmoke");
 		QSettings().remove("RecentProjects");
+		if (!App.arguments().contains("--layout-restore"))
+		{
+			QSettings().remove("WorkspaceLayout");
+		}
 #ifdef GEE_GPU_PREVIEW
 		QSettings().setValue("PreviewApi", App.arguments().contains("--gpu") ? App.arguments().last() : QString("CPU"));
 #endif

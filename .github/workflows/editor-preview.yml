@@ -111,6 +111,11 @@ jobs:
           $p = Start-Process 'build/bin/x64/Release/gee_editor/GameEffectEngine.exe' -ArgumentList '--smoke-test' -PassThru
           if (!$p.WaitForExit(45000)) { $p.Kill(); throw 'Launch timeout' }
           if ($p.ExitCode -ne 0) { throw "Editor smoke test failed ($($p.ExitCode))" }
+          foreach ($mode in '--layout-save','--layout-restore') {
+            $layout = Start-Process "$out/GameEffectEngine.exe" -ArgumentList '--smoke-test',$mode -PassThru
+            if (!$layout.WaitForExit(45000)) { $layout.Kill(); throw "Layout timeout $mode" }
+            if ($layout.ExitCode -ne 0) { throw "Layout $mode failed ($($layout.ExitCode))" }
+          }
           Move-Item "$out/NewProject.png" build/NewProject.png
           Move-Item "$out/Start.png" build/Start.png
           Move-Item "$out/Empty.png" build/Empty.png

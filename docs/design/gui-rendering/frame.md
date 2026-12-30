@@ -50,7 +50,7 @@ D3D11、D3D12、Vulkanへ同じ評価結果を送り、頂点の向き、深度�
 | D3D12 | [ExecuteIndirect](https://learn.microsoft.com/en-us/windows/win32/api/d3d12/nf-d3d12-id3d12graphicscommandlist-executeindirect)。描画用コマンド署名と引数の配置を合わせ、計算結果をシェーダー読み取り、引数を INDIRECT_ARGUMENT に遷移させる |
 | Vulkan | [vkCmdDrawIndirect](https://docs.vulkan.org/refpages/latest/refpages/source/vkCmdDrawIndirect.html)。計算書込みから間接引数読取りと頂点シェーダーのデータ読取りの両方へ依存を設定する |
 
-使うライブラリが上記に相当する処理を担う場合は GPU キャプチャで確認する。独自の抽象化層を追加する前提は置かない。
+今回の M2 では実機の出力・引数と CPU 参照の照合を使い、GPU キャプチャは任意とする。ライブラリ内部の命令や同期はキャプチャ未取得なら未確認とする。独自の抽象化層を追加する前提は置かない。
 
 ### 合格条件と計測
 

@@ -100,7 +100,7 @@ jobs:
             if (!$report) { throw 'Missing report' }
             Expand-Archive -LiteralPath $report.FullName -DestinationPath ../report
             $status = Get-Content ../report/Status.txt
-            if ($status -notcontains 'measure_D3D11=4' -or $status -notcontains 'measure_D3D12=4' -or $status -notcontains 'capture=missing_renderdoc') { throw 'Software gate failure' }
+            if ($status -notcontains 'measure_D3D11=4' -or $status -notcontains 'measure_D3D12=4' -or $status -notcontains 'capture=skipped') { throw 'Software gate failure' }
             $log = "metric,cpu,burst,699999999,evaluate_us,51,1,2"
             foreach ($api in 'D3D11','D3D12','Vulkan') {
               @($log, ("`e[39m" + $log)) | Set-Content "../report/$api.log" -Encoding ascii
