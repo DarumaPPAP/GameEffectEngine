@@ -1,5 +1,6 @@
 #include "Composition.h"
 #include <QPainter>
+#include <QLineF>
 #include <QMouseEvent>
 #include <QTransform>
 #include <numbers>
@@ -13,6 +14,7 @@
 #include <QVariant>
 #include <QPlatformSurfaceEvent>
 #include <numeric>
+#include <limits>
 
 namespace GEE::Editor
 {
@@ -108,7 +110,7 @@ namespace GEE::Editor
 			return Result;
 		}
 
-		QTransform ProjectPlane(const FCamera& Camera, const FElement& E, const FVector& Position, double Scale)
+		QTransform ProjectPlane(const FCamera& Camera, const FElement& E, const FVector& Position, double Scale, bool bPerspective)
 		{
 			constexpr double Radians = std::numbers::pi / 180;
 			const double Cx = std::cos(E.RotationDegrees[0] * Radians);
@@ -119,7 +121,7 @@ namespace GEE::Editor
 			const double Sz = std::sin(E.RotationDegrees[2] * Radians);
 			const FVector X = Camera.Rotate(WorldVector(E, {Cz * Cy, Sz * Cy, -Sy}));
 			const FVector Y = Camera.Rotate(WorldVector(E, {Cz * Sy * Sx - Sz * Cx, Sz * Sy * Sx + Cz * Cx, Cy * Sx}));
-			const double Depth = FCamera::Distance - Position[2];
+			const double Depth = bPerspective ? FCamera::Distance - Position[2] : std::numeric_limits<double>::infinity();
 			return QTransform(X[0] * E.Scale[0] * Scale, -X[1] * E.Scale[0] * Scale, -X[2] * E.Scale[0] / Depth,
 			                  Y[0] * E.Scale[1] * Scale, -Y[1] * E.Scale[1] * Scale, -Y[2] * E.Scale[1] / Depth,
 			                  Position[0] * Scale, -Position[1] * Scale, 1.);
@@ -158,6 +160,7 @@ namespace GEE::Editor
 	void FComposition::ResetCamera()
 	{
 		Yaw = InitialYaw;
+		Pan = {};
 		Guides = {};
 		Pitch = InitialPitch;
 		update();
@@ -170,7 +173,14 @@ namespace GEE::Editor
 
 	void FComposition::mouseMoveEvent(QMouseEvent* Event)
 	{
-		if (bPerspective && Event->buttons().testFlag(Qt::LeftButton))
+		if (Event->buttons().testFlag(Qt::MiddleButton))
+		{
+			Pan += Event->position() - Previous;
+			Previous = Event->position();
+			Guides = {};
+			update();
+		}
+		else if (bPerspective && Event->buttons().testFlag(Qt::LeftButton))
 		{
 			const QPointF Delta = Event->position() - Previous;
 			Previous = Event->position();
@@ -185,10 +195,27 @@ namespace GEE::Editor
 	void FComposition::mouseDoubleClickEvent(QMouseEvent* Event)
 	{
 		Previous = Event->position();
-		if (bPerspective && Event->button() == Qt::LeftButton)
+		if (Event->button() == Qt::LeftButton)
 		{
 			ResetCamera();
 		}
+	}
+
+	void FComposition::ClearImages()
+	{
+		Images.clear();
+		ImageIndices.clear();
+		Uploaded = 0;
+		if (Renderer)
+		{
+			Renderer->ClearImages();
+		}
+	}
+
+	void FComposition::AddImage(const Core::FAssetId& Id, const QImage& Image)
+	{
+		Images.push_back(Image.convertToFormat(QImage::Format_RGBA8888));
+		ImageIndices.emplace(Id.Value, Images.size());
 	}
 
 	void FComposition::SetDocument(const Core::FEffectDocument& Document)
@@ -215,7 +242,6 @@ namespace GEE::Editor
 		if (Compiled)
 		{
 			// Editorの時刻評価に割り当てる候補数。作品の保存上限にはしない。
-			constexpr std::size_t PreviewCapacity = 100000;
 			std::expected<FFrame, Core::FValidationError> Result = Compiled->Evaluate(TimeSeconds, PreviewCapacity, std::move(Frame));
 			if (Result)
 			{
@@ -309,6 +335,7 @@ namespace GEE::Editor
 		{
 			void* Handle = reinterpret_cast<void*>(winId());
 			Renderer = std::make_unique<FPreviewRenderer>();
+			Uploaded = 0;
 			QFile File(QCoreApplication::applicationDirPath() + "/Preview.hlsl");
 			if (!File.open(QIODevice::ReadOnly))
 			{
@@ -325,9 +352,19 @@ namespace GEE::Editor
 			}
 			setProperty("GpuAdapter", QString::fromUtf8(Renderer->AdapterName().data()));
 		}
+		while (Uploaded < Images.size())
+		{
+			const QImage& Image = Images[Uploaded];
+			if (!Renderer->AddImage(Image.constBits(), Image.width(), Image.height(), Image.bytesPerLine()))
+			{
+				Report(EPreviewResult::Resource);
+				return;
+			}
+			++Uploaded;
+		}
 		const double Height = Zoom * std::min(height() - 24., (width() - 24.) / Aspect);
 		const double Unit = Height * .36;
-		const FCamera Camera(Yaw, Pitch);
+		const FCamera Camera(bPerspective ? Yaw : 0., bPerspective ? Pitch : 0.);
 		const QRectF View(-Height * Aspect / 2, -Height / 2, Height * Aspect, Height);
 		const bool bRefresh = Guides.size() != Pixels || Guides.devicePixelRatio() != Ratio;
 		if (bRefresh)
@@ -349,7 +386,9 @@ namespace GEE::Editor
 			else
 			{
 				Painter.translate(width() * .5, height() * .5);
-				DrawGuides(Painter, Camera, View, Unit, bGrid, bPerspective);
+				Painter.translate(Pan);
+				DrawGuides(Painter, Camera, View.translated(-Pan), Unit, bGrid, bPerspective);
+				Painter.translate(-Pan);
 				if (bPerspective)
 				{
 					Painter.setClipping(false);
@@ -391,6 +430,17 @@ namespace GEE::Editor
 			}
 			const FLayer& Layer = Compiled->Layers()[Index];
 			const bool bAdditive = Layer.Surface.Blend == Core::EBlendMode::Additive;
+			std::size_t ImageIndex = 0;
+			if (Layer.Surface.ImageId)
+			{
+				const auto Found = ImageIndices.find(Layer.Surface.ImageId->Value);
+				if (Found == ImageIndices.end())
+				{
+					End = Begin;
+					continue;
+				}
+				ImageIndex = Found->second;
+			}
 			for (const std::size_t I : Order)
 			{
 				const FElement& E = Frame[I];
@@ -406,57 +456,118 @@ namespace GEE::Editor
 				QPointF Y;
 				double Wx = 0;
 				double Wy = 0;
-				float Kind = 0;
-				float Inner = 0;
+				std::array<float, 4> Shape{};
+				const auto Append = [&]()
+				{
+					if (Batches.empty() || Batches.back().bAdditive != bAdditive || Batches.back().ImageIndex != ImageIndex)
+					{
+						Batches.push_back({std::uint32_t(Instances.size()), 0, bAdditive, ImageIndex});
+					}
+					++Batches.back().Count;
+					// 平行移動は透視除算後の画面座標に適用する。
+					const QPointF Origin = Center + Pan;
+					const QPointF U = X + Pan * Wx;
+					const QPointF V = Y + Pan * Wy;
+					Instances.push_back({{float(Origin.x() * ToX), float(Origin.y() * ToY), float(U.x() * ToX), float(U.y() * ToY)},
+					                     {float(V.x() * ToX), float(V.y() * ToY), float(Wx), float(Wy)}, Shape,
+					                     {float(E.Color[0] * E.Emission), float(E.Color[1] * E.Emission),
+					                      float(E.Color[2] * E.Emission), float(E.Opacity)}});
+				};
 				const auto Fixed = [&](double Radius)
 				{
-					const QTransform M = ProjectPlane(Camera, E, Position, Scale);
+					const QTransform M = ProjectPlane(Camera, E, Position, Scale, bPerspective);
 					X = QPointF(M.m11(), M.m12()) * Radius;
 					Y = QPointF(M.m21(), M.m22()) * Radius;
 					Wx = M.m13() * Radius;
 					Wy = M.m23() * Radius;
 				};
 				const double Size = Scale * E.Scale[0] * std::hypot(E.Basis[0][0], E.Basis[0][1],
-				                                                       bPerspective ? E.Basis[0][2] : 0.);
+				                                                       E.Basis[0][2]);
 				if (const Core::FArcShape* Arc = std::get_if<Core::FArcShape>(&Layer.Shape))
 				{
-					const bool bRing = Arc->Kind == Core::EArcKind::Ring;
-					const double Half = bRing ? E.WidthMeters * .5 : 0;
-					const double Radius = E.RadiusMeters + Half;
-					if (Radius <= 0)
+					const double Turns = E.AngleDegrees / 360.;
+					const double Inner = Arc->Kind == Core::EArcKind::Ring
+					    ? std::max(0., 1. - E.WidthMeters / E.RadiusMeters)
+					    : Arc->Kind == Core::EArcKind::Circle ? -1. : -2.;
+					Shape = {float(Arc->Copies), float(Inner), float(Turns * E.Trim[0]),
+					         float(Turns * (E.Trim[1] - E.Trim[0]))};
+					Fixed(E.RadiusMeters);
+				}
+				else if (const Core::FLineShape* Line = std::get_if<Core::FLineShape>(&Layer.Shape))
+				{
+					// 局所 XY 面で累積距離を切ってから、幅を持つ各区間を平面へ投影する。
+					const QTransform M = ProjectPlane(Camera, E, Position, Scale, bPerspective);
+					const auto Point = [&](std::size_t J)
 					{
-						continue;
-					}
-					Kind = bRing ? 2.f : 1.f;
-					Inner = float(std::max(0., (E.RadiusMeters - Half) / Radius));
-					if (bPerspective)
+						return QPointF(Line->Points[J][0], Line->Points[J][1]);
+					};
+					double Total = 0;
+					for (std::size_t J = 1; J < Line->Points.size(); ++J)
 					{
-						Fixed(Radius);
+						Total += QLineF(Point(J - 1), Point(J)).length();
 					}
-					else
+					double Distance = 0;
+					for (std::size_t J = 1; J < Line->Points.size(); ++J)
 					{
-						X.setX(Size * Radius);
-						Y.setY(Size * Radius);
+						const QPointF Start = Point(J - 1);
+						const QLineF Segment(Start, Point(J));
+						const double Length = Segment.length();
+						const double From = std::max(0., Total * E.Trim[0] - Distance);
+						const double To = std::min(Length, Total * E.Trim[1] - Distance);
+						Distance += Length;
+						if (From >= To)
+						{
+							continue;
+						}
+						const QPointF Direction = (Point(J) - Start) / Length;
+						const QPointF Mid = Start + Direction * ((From + To) * .5);
+						for (std::uint32_t Copy = 0; Copy < Line->Copies; ++Copy)
+						{
+							if (Instances.size() >= PreviewCapacity)
+							{
+								bError = true;
+								Guides = {};
+								update();
+								return;
+							}
+							QTransform Local = M;
+							Local.rotate(360. * Copy / Line->Copies);
+							Local.translate(Mid.x(), Mid.y());
+							Local.rotateRadians(std::atan2(Direction.y(), Direction.x()));
+							if (Local.m33() <= 0)
+							{
+								continue;
+							}
+							const double HalfLength = (To - From) * .5 / Local.m33();
+							const double HalfWidth = E.WidthMeters * .5 / Local.m33();
+							Center = QPointF(Local.m31(), Local.m32()) / Local.m33();
+							X = QPointF(Local.m11(), Local.m12()) * HalfLength;
+							Y = QPointF(Local.m21(), Local.m22()) * HalfWidth;
+							Wx = Local.m13() * HalfLength;
+							Wy = Local.m23() * HalfWidth;
+							Append();
+						}
 					}
+					continue;
 				}
 				else if (const Core::FPlaneShape* Plane = std::get_if<Core::FPlaneShape>(&Layer.Shape))
 				{
-					if (bPerspective && Plane->Facing == Core::EFacing::Fixed)
+					if (Plane->Facing == Core::EFacing::Fixed)
 					{
 						Fixed(.5);
 					}
-					else if (bPerspective && Plane->Facing == Core::EFacing::Camera)
+					else if (Plane->Facing == Core::EFacing::Camera)
 					{
 						X.setX(Size * .5);
-						Y.setY(Scale * E.Scale[1] * std::hypot(E.Basis[1][0], E.Basis[1][1], E.Basis[1][2]) * .5);
+						Y.setY(-Scale * E.Scale[1] * std::hypot(E.Basis[1][0], E.Basis[1][1], E.Basis[1][2]) * .5);
 					}
 					else
 					{
-						Kind = 3;
-						FVector V = E.Birth.Velocity;
+						Shape[0] = -1;
+						FVector V = WorldVector(E, E.Birth.Velocity);
 						if (bPerspective)
 						{
-							V = Camera.Rotate(WorldVector(E, V));
+							V = Camera.Rotate(V);
 							V[0] += Position[0] * V[2] / Depth;
 							V[1] += Position[1] * V[2] / Depth;
 						}
@@ -471,16 +582,7 @@ namespace GEE::Editor
 				{
 					continue;
 				}
-				if (Batches.empty() || Batches.back().bAdditive != bAdditive)
-				{
-					Batches.push_back({std::uint32_t(Instances.size()), 0, bAdditive});
-				}
-				++Batches.back().Count;
-				Instances.push_back({{float(Center.x() * ToX), float(Center.y() * ToY), float(X.x() * ToX), float(X.y() * ToY)},
-				                     {float(Y.x() * ToX), float(Y.y() * ToY), float(Wx), float(Wy)},
-				                     {Kind, Inner, 0, 0},
-				                     {float(E.Color[0] * E.Emission), float(E.Color[1] * E.Emission),
-				                      float(E.Color[2] * E.Emission), float(E.Opacity)}});
+				Append();
 			}
 			End = Begin;
 		}

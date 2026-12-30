@@ -13,6 +13,7 @@
 #include <bit>
 #include <cstring>
 #include <iterator>
+#include <vector>
 
 namespace GEE::Rendering
 {
@@ -81,6 +82,7 @@ namespace GEE::Rendering
 		RefCntAutoPtr<IBuffer> Buffer;
 		FImagePass Background;
 		FImagePass Display;
+		std::vector<FImagePass> Images;
 
 		void Drain()
 		{
@@ -234,7 +236,36 @@ namespace GEE::Rendering
 		{
 			return EPreviewResult::Shader;
 		}
-		return R.Resize(Width, Height) ? EPreviewResult::Ready : EPreviewResult::Resource;
+		constexpr Uint32 White = 0xffffffffu;
+		return AddImage(&White, 1, 1, sizeof(White)) && R.Resize(Width, Height) ? EPreviewResult::Ready : EPreviewResult::Resource;
+	}
+
+	void FPreviewRenderer::ClearImages()
+	{
+		Resources->Images.resize(1);
+	}
+
+	bool FPreviewRenderer::AddImage(const void* Pixels, Uint32 Width, Uint32 Height, Uint32 RowBytes)
+	{
+		FResources& R = *Resources;
+		TextureDesc Desc;
+		Desc.Type = RESOURCE_DIM_TEX_2D;
+		Desc.Width = Width;
+		Desc.Height = Height;
+		Desc.Name = "Effect image";
+		Desc.Format = TEX_FORMAT_RGBA8_UNORM_SRGB;
+		Desc.BindFlags = BIND_SHADER_RESOURCE;
+		FImagePass& Image = R.Images.emplace_back();
+		// 通常と加算は同じシェーダーと資源レイアウトを使う。
+		Image.Pipeline = R.Normal;
+		if (!Image.Resize(R.Device, Desc))
+		{
+			R.Images.pop_back();
+			return false;
+		}
+		R.Context->UpdateTexture(Image.Texture, 0, 0, Box{0, Width, 0, Height},
+		    TextureSubResData{Pixels, RowBytes}, Transition, Transition);
+		return true;
 	}
 
 	std::string_view FPreviewRenderer::AdapterName() const
@@ -285,6 +316,7 @@ namespace GEE::Rendering
 			IBuffer* VertexBuffer = R.Buffer;
 			R.Context->SetVertexBuffers(0, 1, &VertexBuffer, &Offset, Transition, SET_VERTEX_BUFFERS_FLAG_RESET);
 			R.Context->SetPipelineState(Batch.bAdditive ? R.Additive : R.Normal);
+			R.Context->CommitShaderResources(R.Images[Batch.ImageIndex].Binding, Transition);
 			R.Context->SetScissorRects(1, &Bounds, Width, Height);
 			R.Context->Draw(DrawAttribs{4, DRAW_FLAG_NONE, Batch.Count});
 		}

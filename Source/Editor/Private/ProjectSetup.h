@@ -13,5 +13,5 @@ namespace GEE::Editor
 	std::optional<Core::FEffectDocument> CreateProject(QWidget* Parent, const FLocalization& Strings);
 
 	/** 同梱の作例や利用者のファイルを開かずに追加できる層の原型。 */
-	std::array<Core::FEffectLayer, 3> BuiltInPresets();
+	std::array<Core::FEffectLayer, 8> BuiltInPresets();
 }

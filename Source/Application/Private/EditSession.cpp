@@ -30,6 +30,38 @@ namespace GEE::Application
 	{
 		return State.Document;
 	}
+	const std::filesystem::path& FEditSession::FilePath() const
+	{
+		return State.File.Snapshot.Path;
+	}
+
+	FEditResult FEditSession::ImportImage(FEffectAsset Asset, const std::filesystem::path& Source)
+	{
+		if (Selection.size() != 1 || FilePath().empty() || Asset.Kind != EAssetKind::Image)
+		{
+			return Failure("保存済み作品の一層を選択してください");
+		}
+		const FCommand Assign = FSet{Selection.back(), "surface.image", "assetId", Asset.AssetId.Value};
+		std::expected<FChanges, FValidationError> Changes =
+		    Prepare(Document(), Scope(), EMode::Manual, {&Assign, 1}, Sequence);
+		if (!Changes)
+		{
+			return std::unexpected(Changes.error());
+		}
+		Changes->ImportedImage = std::move(Asset);
+		// パスと参照、ロックを検査してからファイルを作る。Undo でも素材自体は残す。
+		FEditResult Check = Apply(State.Document, *Changes, Locks, false, true);
+		if (!Check)
+		{
+			return Check;
+		}
+		if (!Persistence::CopyImage(Source, FilePath().parent_path(), *Changes->ImportedImage))
+		{
+			return Failure("画像を素材フォルダへコピーできません");
+		}
+		return Commit(*Changes);
+	}
+
 	std::uint64_t FEditSession::Revision() const
 	{
 		return Version;

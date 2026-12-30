@@ -38,18 +38,35 @@ Plane PlaneVS(uint Id : SV_VertexID, float4 CenterX : ATTRIB0, float4 YDepth : A
 
 float4 PlanePS(Plane V) : SV_Target
 {
-    float4 Color = V.Color;
-    float Radius = length(V.Local);
-    float Edge = max(0.0001, fwidth(Radius));
-    if (V.Shape.x == 1)
+    uint Width, Height;
+    Image.GetDimensions(Width, Height);
+    float2 UV = saturate(0.5 + 0.5 * float2(V.Local.x, -V.Local.y));
+    uint2 Texel = min(uint2(UV * float2(Width, Height)), uint2(Width - 1, Height - 1));
+    float4 Color = V.Color * Image.Load(int3(Texel, 0));
+    // 正数は円形図形の複製数。角度は一周を 1 とし、局所 +X から反時計回り。
+    if (V.Shape.x > 0)
     {
-        Color.a *= saturate(1 - Radius);
+        float Radius = length(V.Local);
+        float Edge = max(0.0001, fwidth(Radius));
+        float Coverage = saturate((1 - Radius) / Edge);
+        if (V.Shape.y >= 0)
+        {
+            Coverage *= saturate((Radius - V.Shape.y) / Edge);
+        }
+        else if (V.Shape.y == -1)
+        {
+            Coverage = saturate(1 - Radius);
+        }
+        float Span = V.Shape.w * V.Shape.x;
+        if (Span < 1)
+        {
+            float Turn = atan2(V.Local.y, V.Local.x) * 0.15915494309;
+            float Phase = frac((Turn - V.Shape.z) * V.Shape.x);
+            Coverage *= Phase < Span ? 1.0 : 0.0;
+        }
+        Color.a *= Coverage;
     }
-    else if (V.Shape.x == 2)
-    {
-        Color.a *= saturate((1 - Radius) / Edge) * saturate((Radius - V.Shape.y) / Edge);
-    }
-    else if (V.Shape.x == 3)
+    else if (V.Shape.x < 0)
     {
         float Along = (1 + V.Local.x) * 0.5;
         float Across = abs(V.Local.y);

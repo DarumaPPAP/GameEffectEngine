@@ -6,6 +6,8 @@
 #include "PreviewRenderer.h"
 #include <QImage>
 #include <vector>
+#include <unordered_map>
+#include <string>
 #include <memory>
 
 namespace GEE::Editor
@@ -20,6 +22,10 @@ namespace GEE::Editor
 		bool event(QEvent* Event) override;
 		/** 確定作品または比較用作品の変更時に再変換する。 */
 		void SetDocument(const Core::FEffectDocument& Document);
+		/** 現在の作品で参照できる画像を交換する。画像 0 は未割当。 */
+		void ClearImages();
+		/** 読込済みの素材を作品内の ID で共有する。 */
+		void AddImage(const Core::FAssetId& Id, const QImage& Image);
 		/** 作品開始からの秒数を指定する。 */
 		void Seek(double TimeSeconds);
 		/** 表示方式を変更する。作品の編集中は角度を維持する。 */
@@ -40,11 +46,15 @@ namespace GEE::Editor
 		void paintEvent(QPaintEvent*) override;
 
 	private:
+		static constexpr std::size_t PreviewCapacity = 100000;
 		QString Backend;
 		std::unique_ptr<Rendering::FPreviewRenderer> Renderer;
 		std::vector<Rendering::FPreviewInstance> Instances;
 		std::vector<Rendering::FPreviewBatch> Batches;
 		std::vector<std::size_t> Order;
+		std::unordered_map<std::string, std::size_t> ImageIndices;
+		std::vector<QImage> Images;
+		std::size_t Uploaded = 0;
 		QImage Guides;
 		bool bFailed = false;
 		std::optional<Simulation::FSimulation> Compiled;
@@ -56,6 +66,7 @@ namespace GEE::Editor
 		bool bGrid = true;
 		bool bPerspective = true;
 		QPointF Previous;
+		QPointF Pan;
 		static constexpr double InitialYaw = 0.48;
 		static constexpr double InitialPitch = 0.39;
 		double Yaw = InitialYaw;

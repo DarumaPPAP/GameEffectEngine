@@ -1,4 +1,5 @@
 #include <QAction>
+#include <QComboBox>
 #include <QKeyEvent>
 #include <QPainter>
 #include <QDockWidget>
@@ -216,14 +217,16 @@ namespace GEE::Editor
 		{
 			return 67;
 		}
+		const bool bSaveEffects = QApplication::arguments().contains("--effects-save");
+		const bool bLoadEffects = QApplication::arguments().contains("--effects-load");
 		const bool bSaveWork = QApplication::arguments().contains("--work-save");
 		const bool bLoadWork = QApplication::arguments().contains("--work-load");
-		if (bSaveWork || bLoadWork)
+		if (bSaveWork || bLoadWork || bSaveEffects || bLoadEffects)
 		{
 			// ドック寸法に依存せず、同じ投影条件で保存前後の全画素を照合する。
 			Canvas->setFixedSize(480, 270);
 		}
-		if (bLoadWork)
+		if (bLoadWork || bLoadEffects)
 		{
 			QMenu* Menu = Window.findChild<QMenu*>("RecentMenu");
 			if (!Menu || Menu->actions().size() != 1)
@@ -233,6 +236,115 @@ namespace GEE::Editor
 			Menu->actions().first()->trigger();
 			Seek->setValue(500);
 			QApplication::processEvents();
+			if (bLoadEffects)
+			{
+				const QImage Expected(Reference);
+				QDoubleSpinBox* Radius = Window.findChild<QDoubleSpinBox*>("shape.radius");
+				QDoubleSpinBox* Start = Window.findChild<QDoubleSpinBox*>("start");
+				QDoubleSpinBox* Angle = Window.findChild<QDoubleSpinBox*>("shape.angle");
+				QPushButton* Compare = Window.findChild<QPushButton*>("Compare");
+				QPushButton* Discard = Window.findChild<QPushButton*>("Discard");
+				QPushButton* Curve = Window.findChild<QPushButton*>("Curve");
+				QAction* Duplicate = Window.findChild<QAction*>("Duplicate");
+				QAction* Remove = Window.findChild<QAction*>("Remove");
+				const QList<QPushButton*> Library = Window.findChildren<QPushButton*>("Preset");
+				if (Rows->rowCount() != 3 || Count->value() != 24 || !Radius || !Start || !Angle || !Compare ||
+				    !Discard || !Curve || !Duplicate || !Remove || Library.size() < 8 || Expected.isNull() ||
+				    Read() != Expected.convertToFormat(QImage::Format_RGBA8888))
+				{
+					return 82;
+				}
+				Rows->setCurrentCell(1, 0);
+				Lock->click();
+				const double RingRadius = Radius->value();
+				const double RingTime = Start->value();
+				if (Remove->isEnabled() || Radius->isEnabled())
+				{
+					return 83;
+				}
+				Rows->setCurrentCell(0, 0);
+				const QImage Original = Read();
+				Halve->click();
+				const QImage Candidate = Read();
+				Compare->click();
+				if (Original.isNull() || Candidate.isNull() || Candidate == Original || Read() != Original)
+				{
+					return 84;
+				}
+				Discard->click();
+				if (Count->value() != 24 || Accept->isEnabled() || Read() != Original)
+				{
+					return 85;
+				}
+				Halve->click();
+				Count->setValue(20);
+				if (Accept->isEnabled() || Count->value() != 20)
+				{
+					return 86;
+				}
+				Undo->trigger();
+				Halve->click();
+				Accept->click();
+				if (Count->value() != 12 || Read() != Candidate)
+				{
+					return 87;
+				}
+				Undo->trigger();
+				if (Count->value() != 24 || Read() != Original)
+				{
+					return 88;
+				}
+				Redo->trigger();
+				Rows->setCurrentCell(1, 0);
+				if (!Lock->isChecked() || Radius->value() != RingRadius || Start->value() != RingTime)
+				{
+					return 89;
+				}
+				Library[3]->click();
+				const QImage Quarter = Read();
+				Angle->setValue(120);
+				const QImage Third = Read();
+				if (Quarter.isNull() || Third.isNull() || Third == Quarter || Angle->value() != 120)
+				{
+					return 90;
+				}
+				Duplicate->trigger();
+				Remove->trigger();
+				if (Rows->rowCount() != 4 || Rows->currentRow() >= 0)
+				{
+					return 91;
+				}
+				Rows->setCurrentCell(1, 0);
+				QTimer::singleShot(0, &Window, []()
+				{
+					QDialog* Dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+					if (Dialog)
+					{
+						Dialog->findChild<QDoubleSpinBox*>("KeyValue")->setValue(.2);
+						Dialog->findChild<QComboBox*>("Interpolation")->setCurrentIndex(2);
+						Dialog->findChild<QPushButton*>("ApplyKey")->click();
+					}
+				});
+				Curve->click();
+				if (Read() == Third)
+				{
+					return 92;
+				}
+				Undo->trigger();
+				if (Read() != Third)
+				{
+					return 93;
+				}
+				Library[4]->click();
+				const QImage Arcs = Read();
+				Window.findChild<QDoubleSpinBox*>("shape.copies")->setValue(1);
+				if (Arcs.isNull() || Arcs == Read())
+				{
+					return 94;
+				}
+				Save->trigger();
+				return Window.close() ? 0 : 95;
+			}
 			if (Rows->rowCount() != 1 || Count->value() != 64 || Scale->value() != 0.125 || Red->value() != 0.25)
 			{
 				return 69;
@@ -327,7 +439,7 @@ namespace GEE::Editor
 			return 21;
 		}
 		const QSize BeforeSave = Canvas->size();
-		const QString Path = bSaveWork ? Directory + "/OneLayer.gee.json" : Temp.filePath("Empty.gee.json");
+		const QString Path = bSaveEffects ? Directory + "/Effects.gee.json" : bSaveWork ? Directory + "/OneLayer.gee.json" : Temp.filePath("Empty.gee.json");
 		QApplication::setAttribute(Qt::AA_DontUseNativeDialogs);
 		QTimer::singleShot(0, &Window, [Path]()
 		{
@@ -358,9 +470,24 @@ namespace GEE::Editor
 			return 23;
 		}
 		const QList<QPushButton*> Presets = Window.findChildren<QPushButton*>("Preset");
-		if (Presets.size() != 3)
+		if (Presets.size() != 8)
 		{
 			return 24;
+		}
+		if (bSaveEffects)
+		{
+			Presets[2]->click();
+			Presets[1]->click();
+			Presets[0]->click();
+			Count->setValue(24);
+			Seek->setValue(500);
+			const QImage Hit = Read();
+			if (Rows->rowCount() != 3 || Hit.isNull() || !Hit.save(Reference))
+			{
+				return 80;
+			}
+			Save->trigger();
+			return Window.close() ? 0 : 81;
 		}
 		if (bSaveWork)
 		{

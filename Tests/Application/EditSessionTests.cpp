@@ -331,6 +331,21 @@ namespace GEE::Tests
 			Check(Session.Document().Layers[0].Surface.ImageId->Value == "b" &&
 			          Session.Document().Layers[1] == Hit.Layers[1],
 			      "Edit.Asset");
+			const FEffectDocument Before = Session.Document();
+			const FEffectAsset Image{{"imported"}, "画像", EAssetKind::Image, "assets/imported.png"};
+			Session.SetLock({Sparks, {}}, true).value();
+			Check(!Session.ImportImage(Image, Folder / "assets/a.png") &&
+			          !std::filesystem::exists(Folder / Image.RelativePath), "Edit.ImportLock");
+			Session.SetLock({Sparks, {}}, false).value();
+			Session.ImportImage(Image, Folder / "assets/a.png").value();
+			Check(Session.Document().Layers[0].Surface.ImageId == Image.AssetId &&
+			          Session.Document().Layers[1] == Before.Layers[1], "Edit.ImportSelection");
+			Session.Undo().value();
+			Check(Session.Document() == Before && std::filesystem::exists(Folder / Image.RelativePath) &&
+			          !Session.ImportImage(Image, Folder / "assets/b.png"), "Edit.ImportUndo");
+			Session.Redo().value();
+			Session.Save().value();
+			Check(LoadDocument(Session.FilePath())->Document == Session.Document(), "Edit.ImportRoundTrip");
 		}
 	}
 	void TestEditing(const std::filesystem::path& Root)

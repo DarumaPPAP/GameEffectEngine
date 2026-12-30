@@ -15,13 +15,15 @@
 namespace GEE::Editing
 {
 	/** 省略可能な参照の解除は空値。型変換や単位変換は行わない。 */
-	using FValue = std::variant<std::monostate, bool, std::uint32_t, double, std::string>;
+	using FValue = std::variant<std::monostate, bool, std::uint32_t, double, std::string, Core::EBlendMode, Core::EFacing>;
 
 	/** 省略時にも保持する属性型。 */
 	enum class EValueType
 	{
 		Boolean,
 		Integer,
+		Blend,
+		Facing,
 		Number,
 		String
 	};
@@ -160,6 +162,7 @@ namespace GEE::Editing
 		std::vector<FTrackChange> Tracks;
 		std::vector<FLayerChange> Layers;
 		std::optional<FOrderChange> Order;
+		std::optional<Core::FEffectAsset> ImportedImage;
 		/** 作品の値と順序を一切変更しないか。 */
 		bool IsEmpty() const;
 	};
