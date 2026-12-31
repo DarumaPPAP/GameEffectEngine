@@ -22,7 +22,7 @@ namespace GEE::Rendering
 	{
 		constexpr RESOURCE_STATE_TRANSITION_MODE Transition = RESOURCE_STATE_TRANSITION_MODE_TRANSITION;
 		constexpr TEXTURE_FORMAT LinearFormat = TEX_FORMAT_RGBA16_FLOAT;
-		static_assert(sizeof(FPreviewInstance) == 64);
+		static_assert(sizeof(FPreviewInstance) == 80);
 
 		RefCntAutoPtr<IShader> Compile(IRenderDevice* Device, const char* Source, const char* Entry, SHADER_TYPE Stage)
 		{
@@ -219,7 +219,8 @@ namespace GEE::Rendering
 			{0, 0, 4, VT_FLOAT32, false, INPUT_ELEMENT_FREQUENCY_PER_INSTANCE},
 			{1, 0, 4, VT_FLOAT32, false, INPUT_ELEMENT_FREQUENCY_PER_INSTANCE},
 			{2, 0, 4, VT_FLOAT32, false, INPUT_ELEMENT_FREQUENCY_PER_INSTANCE},
-			{3, 0, 4, VT_FLOAT32, false, INPUT_ELEMENT_FREQUENCY_PER_INSTANCE}};
+			{3, 0, 4, VT_FLOAT32, false, INPUT_ELEMENT_FREQUENCY_PER_INSTANCE},
+			{4, 0, 4, VT_FLOAT32, false, INPUT_ELEMENT_FREQUENCY_PER_INSTANCE}};
 		Pipeline.InputLayout.LayoutElements = Layout;
 		Pipeline.InputLayout.NumElements = Uint32(std::size(Layout));
 		RenderTargetBlendDesc& Blend = Pipeline.BlendDesc.RenderTargets[0];

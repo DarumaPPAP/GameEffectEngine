@@ -69,6 +69,11 @@ namespace GEE::Editor
 			QJsonObject Result{{"id", QString::fromStdString(Property.Id)}, {"type", Type},
 			                   {"unit", QString::fromUtf8(Property.Unit.data(), static_cast<qsizetype>(Property.Unit.size()))},
 			                   {"value", ToJson(Property.Value)}, {"keyed", Property.bKeyed}, {"editable", Property.bEditable}};
+			if (!Property.Choices.front().empty())
+			{
+				Result["choices"] = QJsonArray{QString::fromLatin1(Property.Choices[0].data()),
+				                               QString::fromLatin1(Property.Choices[1].data())};
+			}
 			if (Property.Minimum)
 			{
 				Result["min"] = *Property.Minimum;
@@ -213,7 +218,8 @@ namespace GEE::Editor
 				QJsonArray PropertiesList;
 				for (const FProperty& Property : Properties(Layer, Scope))
 				{
-					if (Property.Type != EValueType::Blend && Property.Type != EValueType::Facing)
+					if (Property.Type != EValueType::Blend && Property.Type != EValueType::Facing &&
+					    Property.Type != EValueType::Points)
 					{
 						PropertiesList.append(PropertyData(Property));
 					}

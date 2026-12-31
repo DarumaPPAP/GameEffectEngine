@@ -402,7 +402,8 @@ namespace GEE::Editor
 		const double ToY = -2. / height();
 		const auto Project = [&](const FElement& E)
 		{
-			return bPerspective ? Camera.Rotate(E.Position) : E.Position;
+			const FVector& Point = E.RibbonPoints.empty() ? E.Position : E.RibbonPoints[E.RibbonPoints.size() / 2];
+			return bPerspective ? Camera.Rotate(Point) : Point;
 		};
 		// 層は背面から、同じ層は奥から手前へ。同距離なら評価時の周期・通番順を保つ。
 		for (std::size_t End = bError ? 0 : Frame.size(); End > 0;)
@@ -444,6 +445,89 @@ namespace GEE::Editor
 			for (const std::size_t I : Order)
 			{
 				const FElement& E = Frame[I];
+				const auto AppendInstance = [&](Rendering::FPreviewInstance Instance)
+				{
+					if (Batches.empty() || Batches.back().bAdditive != bAdditive || Batches.back().ImageIndex != ImageIndex)
+					{
+						Batches.push_back({std::uint32_t(Instances.size()), 0, bAdditive, ImageIndex});
+					}
+					++Batches.back().Count;
+					Instances.push_back(Instance);
+				};
+				const std::array<float, 4> Color{float(E.Color[0] * E.Emission), float(E.Color[1] * E.Emission),
+				                                 float(E.Color[2] * E.Emission), float(E.Opacity)};
+				if (const Core::FRibbonShape* Ribbon = std::get_if<Core::FRibbonShape>(&Layer.Shape))
+				{
+					const auto& Points = E.RibbonPoints;
+					const auto Length = [&](std::size_t J)
+					{
+						const FVector& A = Points[J - 1];
+						const FVector& B = Points[J];
+						return std::hypot(B[0] - A[0], B[1] - A[1], B[2] - A[2]);
+					};
+					double Total = 0;
+					for (std::size_t J = 1; J < Points.size(); ++J)
+					{
+						Total += Length(J);
+					}
+					if (Total == 0)
+					{
+						continue;
+					}
+					const auto ViewPoint = [&](std::size_t J)
+					{
+						return bPerspective ? Camera.Rotate(Points[J]) : Points[J];
+					};
+					const double Speed = E.AgeSeconds * Layer.Surface.UVSpeed[0];
+					const float Scroll = float(std::fmod(E.AgeSeconds * Layer.Surface.UVSpeed[1], 1.));
+					const bool bHistory = std::holds_alternative<Core::FRibbonHistory>(Ribbon->Source);
+					double Along = 0;
+					QPointF Side(1, 0);
+					std::array<float, 4> Previous{};
+					float PreviousW = 0;
+					float PreviousU = 0;
+					float PreviousFade = 0;
+					for (std::size_t J = 0; J < Points.size(); ++J)
+					{
+						const FVector A = ViewPoint(J ? J - 1 : J);
+						const FVector P = ViewPoint(J);
+						const FVector B = ViewPoint(std::min(J + 1, Points.size() - 1));
+						const double W = bPerspective ? 1 - P[2] / FCamera::Distance : 1;
+						const double Dz = bPerspective ? (B[2] - A[2]) / FCamera::Distance : 0;
+						const QPointF Tangent((B[0] - A[0]) * W + P[0] * Dz, (A[1] - B[1]) * W - P[1] * Dz);
+						const double Norm = std::hypot(Tangent.x(), Tangent.y());
+						if (Norm > 0)
+						{
+							Side = QPointF(-Tangent.y(), Tangent.x()) / Norm;
+						}
+						const QPointF Center = QPointF(P[0], -P[1]) * Unit + Pan * W;
+						const QPointF Half = Side * (E.WidthMeters * .5 * Unit);
+						const std::array<float, 4> Section{float(Center.x() * ToX), float(Center.y() * ToY),
+						                                   float(Half.x() * ToX), float(Half.y() * ToY)};
+						const double Span = J ? Length(J) : 0;
+						Along += Span;
+						const double Ratio = Along / Total;
+						const float U = float((Ribbon->UV == Core::ERibbonUV::Repeat ? Along : Ratio) + std::fmod(Speed, 1.));
+						const float Fade = Ribbon->Fade > 0 ? float((bHistory ? Ratio : 1 - Ratio) / Ribbon->Fade) : 1;
+						if (Span > 0 && PreviousW > FCamera::Near / FCamera::Distance && W > FCamera::Near / FCamera::Distance)
+						{
+							if (Instances.size() >= PreviewCapacity)
+							{
+								bError = true;
+								Guides = {};
+								update();
+								return;
+							}
+							AppendInstance({Previous, Section, {-2, Scroll, PreviousW, float(W)}, Color,
+							                {PreviousU, U, PreviousFade, Fade}});
+						}
+						Previous = Section;
+						PreviousW = float(W);
+						PreviousU = U;
+						PreviousFade = Fade;
+					}
+					continue;
+				}
 				const FVector Position = Project(E);
 				const double Depth = FCamera::Distance - Position[2];
 				if (bPerspective && Depth <= FCamera::Near)
@@ -459,19 +543,13 @@ namespace GEE::Editor
 				std::array<float, 4> Shape{};
 				const auto Append = [&]()
 				{
-					if (Batches.empty() || Batches.back().bAdditive != bAdditive || Batches.back().ImageIndex != ImageIndex)
-					{
-						Batches.push_back({std::uint32_t(Instances.size()), 0, bAdditive, ImageIndex});
-					}
-					++Batches.back().Count;
 					// 平行移動は透視除算後の画面座標に適用する。
 					const QPointF Origin = Center + Pan;
 					const QPointF U = X + Pan * Wx;
 					const QPointF V = Y + Pan * Wy;
-					Instances.push_back({{float(Origin.x() * ToX), float(Origin.y() * ToY), float(U.x() * ToX), float(U.y() * ToY)},
+					AppendInstance({{float(Origin.x() * ToX), float(Origin.y() * ToY), float(U.x() * ToX), float(U.y() * ToY)},
 					                     {float(V.x() * ToX), float(V.y() * ToY), float(Wx), float(Wy)}, Shape,
-					                     {float(E.Color[0] * E.Emission), float(E.Color[1] * E.Emission),
-					                      float(E.Color[2] * E.Emission), float(E.Opacity)}});
+					                     Color});
 				};
 				const auto Fixed = [&](double Radius)
 				{

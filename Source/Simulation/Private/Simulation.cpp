@@ -84,10 +84,6 @@ namespace GEE::Simulation
 				if (const FRibbonHistory* History = std::get_if<FRibbonHistory>(&Ribbon->Source))
 				{
 					Source.Anchors[0] = Indices.at(History->TargetLayerId.Value);
-					if (History->Limit == EHistoryLimit::Seconds && Ticks(History->Amount) <= 0)
-					{
-						return Reject("履歴の秒数が表現範囲外です");
-					}
 				}
 			}
 			Source.Start = Ticks(Layer.StartTimeSeconds);

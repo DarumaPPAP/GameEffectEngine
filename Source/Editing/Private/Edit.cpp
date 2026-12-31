@@ -180,7 +180,13 @@ namespace GEE::Editing
 				return Mode == EMode::Manual && Property.Type == EValueType::Facing &&
 				       (*Facing == EFacing::Camera || *Facing == EFacing::Fixed || *Facing == EFacing::Velocity);
 			}
-			return Property.Value.index() == Set.Value.index();
+			if (!Property.Choices.front().empty())
+			{
+				const std::string* Choice = std::get_if<std::string>(&Set.Value);
+				return Choice && std::ranges::contains(Property.Choices, *Choice);
+			}
+			return (Mode == EMode::Manual || Property.Type != EValueType::Points) &&
+			       Property.Value.index() == Set.Value.index();
 		}
 
 		FEditResult ChangeKey(FChanges& Changes, const FEffectLayer& Layer, const std::string& Property,
@@ -276,7 +282,7 @@ namespace GEE::Editing
 
 	bool FChanges::IsEmpty() const
 	{
-		return Fields.empty() && Tracks.empty() && Layers.empty() && !Order && !ImportedImage;
+		return Fields.empty() && Tracks.empty() && Layers.empty() && !Order && !Emission && !ImportedImage;
 	}
 
 	std::expected<FChanges, FValidationError> Prepare(const FEffectDocument& Document, FScope Scope, EMode Mode,
@@ -347,6 +353,15 @@ namespace GEE::Editing
 				continue;
 			}
 			Modified.insert(Target->Value);
+			if (const auto* Replacement = std::get_if<FReplaceEmission>(&Command))
+			{
+				if (Mode != EMode::Manual || Commands.size() != 1 || Layer->Emission.index() == Replacement->Value.index())
+				{
+					return Reject(Index, "発生方式の切替は手動の単独操作です");
+				}
+				Changes.Emission = FEmissionChange{*Replacement, Layer->Emission};
+				continue;
+			}
 			if (const FMove* Move = std::get_if<FMove>(&Command))
 			{
 				if (Mode != EMode::Manual || Commands.size() != 1 || Move->Index >= Document.Layers.size())

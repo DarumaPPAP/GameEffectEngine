@@ -420,6 +420,14 @@ namespace GEE::Core
 				{
 					return Failure("/start", "発生区間または周期をナノ秒で区別できません");
 				}
+				if (const FRibbonShape* Ribbon = std::get_if<FRibbonShape>(&Layer.Shape))
+				{
+					const auto* History = std::get_if<FRibbonHistory>(&Ribbon->Source);
+					if (History && History->Limit == EHistoryLimit::Seconds && Ticks(History->Amount) <= 0)
+					{
+						return Failure("/shape/source/amount", "履歴の秒数が表現範囲外です");
+					}
+				}
 				const FBurstEmission* Burst = std::get_if<FBurstEmission>(&Layer.Emission);
 				const FRateEmission* Rate = std::get_if<FRateEmission>(&Layer.Emission);
 				if (Burst || Rate)

@@ -75,6 +75,11 @@ namespace GEE::Editing
 			{
 				return *std::ranges::find(Layers, Id, &FEffectLayer::LayerId);
 			};
+			if (Changes.Emission)
+			{
+				const auto& Change = *Changes.Emission;
+				Find(Change.After.Target).Emission = bUndo ? Change.Before : Change.After.Value;
+			}
 			for (const FFieldChange& Change : Changes.Fields)
 			{
 				Private::Assign(Find(Change.After.Target), Change.After.Property,
@@ -137,6 +142,17 @@ namespace GEE::Editing
 		{
 			return std::unexpected(FValidationError{Id.Value, "対象がロックされています"});
 		};
+		if (Changes.Emission)
+		{
+			const FLayerId& Target = Changes.Emission->After.Target;
+			for (const FLock& Lock : Locks)
+			{
+				if (Lock.Target == Target && (Lock.Property.empty() || Lock.Property.starts_with("emit.")))
+				{
+					return Locked(Target);
+				}
+			}
+		}
 		for (const FFieldChange& Field : Changes.Fields)
 		{
 			if (Private::IsLocked(Locks, Field.After.Target, Field.After.Property))

@@ -8,6 +8,8 @@
 #include <QLineEdit>
 #include <QPushButton>
 #include <QUuid>
+#include <algorithm>
+#include <cmath>
 #include <cstdint>
 
 namespace GEE::Editor
@@ -177,5 +179,97 @@ namespace GEE::Editor
 		Polyline.Shape = FLineShape{ELineKind::Polyline, {{-0.5, 0, 0}, {0, 0.5, 0}, {0.5, 0, 0}}, 0.04, {0, 1}, 1};
 		Polyline.Surface.Color = Line.Surface.Color;
 		return Layers;
+	}
+
+	std::vector<FEffectLayer> SpatialPreset(ESpatialPreset Kind, double DurationSeconds)
+	{
+		const double End = std::min(2., DurationSeconds);
+		const auto Make = [&](const char* Id, const char* Name)
+		{
+			FEffectLayer Layer;
+			Layer.LayerId.Value = Id;
+			Layer.Name = Name;
+			Layer.bIsVisible = true;
+			Layer.EndTimeSeconds = End;
+			Layer.Transform.Scale = {1, 1, 1};
+			Layer.Surface.Color = {0.18, 0.7, 1};
+			Layer.Surface.Emission = 1.3;
+			Layer.Surface.Opacity = 1;
+			Layer.Surface.Blend = EBlendMode::Additive;
+			return Layer;
+		};
+		const auto Curve = [](const char* Id, double A, double B)
+		{
+			return FEffectTrack{Id, ETimeAxis::LifeRatio, {{{"a"}, 0, A, EInterpolationMode::Linear}, {{"b"}, 1, B}}};
+		};
+		const auto Move = [&](const char* Id, double A, double B, bool bLate)
+		{
+			FEffectTrack Track = Curve(Id, A, B);
+			Track.TimeAxis = ETimeAxis::Seconds;
+			const double Middle = Ticks(End) > 1 ? End * .5 : End;
+			Track.Keys.front().Time = bLate && Middle < End ? Middle : 0;
+			Track.Keys.back().Time = bLate ? End : Middle;
+			return Track;
+		};
+		if (Kind == ESpatialPreset::Slash)
+		{
+			FEffectLayer Slash = Make("slash", "斬撃");
+			Slash.EndTimeSeconds = std::min(End, 0.65);
+			FRibbonPath Path;
+			Path.Trim = {0, 1};
+			for (int I = 0; I <= 40; ++I)
+			{
+				const double Angle = -1.35 + 2.7 * I / 40;
+				Path.Points.push_back({1.45 * std::sin(Angle), std::cos(Angle) - .45, .2 * std::sin(Angle)});
+			}
+			Slash.Shape = FRibbonShape{.14, ERibbonUV::Stretch, .35, Path};
+			Slash.Surface.UVSpeed = {1.5, 0};
+			Slash.Tracks = {Curve("shape.source.trim.end", 0, 1), Curve("surface.opacity", 1, 0)};
+			Slash.Tracks[0].Keys.back().Time = .7;
+			Slash.Tracks[1].Keys.front().Time = .65;
+			return {Slash};
+		}
+		if (Kind == ESpatialPreset::Projectile)
+		{
+			FEffectLayer Head = Make("head", "飛翔体");
+			Head.Shape = FArcShape{EArcKind::Circle, .14, .02, 360, {0, 1}, 1};
+			Head.Tracks = {Move("transform.position.x", -.8, .6, false),
+			               Move("transform.position.y", -.4, .7, true),
+			               Move("transform.rotation.z", 0, 90, true)};
+			FEffectLayer Sparks = Make("wake", "残光");
+			Sparks.ParentLayerId = Head.LayerId;
+			Sparks.Shape = FPlaneShape{EFacing::Camera, 1};
+			Sparks.Transform.Scale = {.035, .035, .035};
+			Sparks.Emission = FRateEmission{42, FPointRegion{}, {.3, .7}, {2, 6},
+			                                EDirection::Radial, EEmissionSpace::World};
+			Sparks.Tracks = {Curve("surface.opacity", 1, 0)};
+			FEffectLayer Tail = Make("tail", "飛翔体の尾");
+			Tail.Shape = FRibbonShape{.085, ERibbonUV::Repeat, .85,
+			                          FRibbonHistory{Head.LayerId, EHistoryLimit::Seconds, 1}};
+			return {Head, Sparks, Tail};
+		}
+		if (Kind == ESpatialPreset::Beam)
+		{
+			FEffectLayer Start = Make("origin", "始点");
+			Start.Shape = FArcShape{EArcKind::Circle, .1, .02, 360, {0, 1}, 1};
+			Start.Transform.PositionMeters = {-1, 0, 0};
+			FEffectLayer Tip = Make("tip", "終点");
+			Tip.Shape = Start.Shape;
+			Tip.Transform.PositionMeters = {1, 0, 0};
+			Tip.Tracks = {Move("transform.position.y", -.55, .55, false)};
+			FEffectLayer Beam = Make("beam", "レーザー");
+			Beam.Shape = FRibbonShape{.075, ERibbonUV::Stretch, 0, FRibbonEnds{Start.LayerId, Tip.LayerId, 0}};
+			Beam.Tracks = {Curve("shape.width", .11, .025)};
+			return {Start, Tip, Beam};
+		}
+		FEffectLayer Aura = Make("aura", "回復のオーラ");
+		Aura.Shape = FArcShape{EArcKind::Circle, .065, .01, 360, {0, 1}, 1};
+		Aura.Transform.PositionMeters = {0, -.7, 0};
+		Aura.Surface.Color = {.12, 1, .5};
+		Aura.PeriodSeconds = .5;
+		Aura.Emission = FRateEmission{75, FPlaneRegion{{1.25, .2}}, {.65, 1.1}, {.95, 1.8},
+		                              EDirection::Up, EEmissionSpace::Follow};
+		Aura.Tracks = {Curve("surface.opacity", 1, 0), Curve("surface.color.b", .25, 1)};
+		return {Aura};
 	}
 }

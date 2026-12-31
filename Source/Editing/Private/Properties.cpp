@@ -18,7 +18,8 @@ namespace GEE::Editing
 			                           {
 				                           return Lock.Target == Target &&
 				                                  (Property.empty() || Lock.Property.empty() ||
-				                                   Property == Lock.Property);
+				                                   Property == Lock.Property ||
+				                                   (Property == "shape.source.limit" && Lock.Property == "shape.source.amount"));
 			                           });
 		}
 
@@ -49,6 +50,8 @@ namespace GEE::Editing
 			       Layer.Transform.Scale, true);
 			const auto Emission = [&](auto& Emit)
 			{
+				Visit("emit.space", "space", Emit.Space);
+				Visit("emit.direction", "direction", Emit.Direction);
 				Visit("emit.life.min", "s", Emit.LifeSeconds[0], 0, std::nullopt, true);
 				Visit("emit.life.max", "s", Emit.LifeSeconds[1], 0, std::nullopt, true);
 				Visit("emit.speed.min", "m/s", Emit.SpeedMetersPerSecond[0], 0);
@@ -119,8 +122,26 @@ namespace GEE::Editing
 			if (auto* Ribbon = std::get_if<FRibbonShape>(&Layer.Shape))
 			{
 				Visit("shape.width", "m", Ribbon->WidthMeters, 0, std::nullopt, true);
+				Visit("shape.fade", "ratio", Ribbon->Fade, 0, 1);
+				Visit("shape.uv", "uv", Ribbon->UV);
+				Visit("surface.uvSpeed.x", "1/s", Layer.Surface.UVSpeed[0]);
+				Visit("surface.uvSpeed.y", "1/s", Layer.Surface.UVSpeed[1]);
+				if (auto* Ends = std::get_if<FRibbonEnds>(&Ribbon->Source))
+				{
+					Visit("shape.source.start", "layerId", Ends->StartLayerId.Value);
+					Visit("shape.source.end", "layerId", Ends->EndLayerId.Value);
+					Visit("shape.source.jitter", "m", Ends->JitterMeters, 0);
+				}
+				if (auto* History = std::get_if<FRibbonHistory>(&Ribbon->Source))
+				{
+					Visit("shape.source.target", "layerId", History->TargetLayerId.Value);
+					Visit("shape.source.limit", "limit", History->Limit);
+					Visit("shape.source.amount", History->Limit == EHistoryLimit::Seconds ? "s" : "m",
+					      History->Amount, 0, std::nullopt, true);
+				}
 				if (auto* Path = std::get_if<FRibbonPath>(&Ribbon->Source))
 				{
+					Visit("shape.source.points", "m", Path->Points);
 					Visit("shape.source.trim.start", "ratio", Path->Trim[0], 0, 1);
 					Visit("shape.source.trim.end", "ratio", Path->Trim[1], 0, 1);
 				}
@@ -140,6 +161,28 @@ namespace GEE::Editing
 			}
 		}
 
+		// 形式版1の列挙値を辞書と書き戻しの両方で使う。
+		template <typename T> constexpr std::array<std::string_view, 2> Choices()
+		{
+			if constexpr (std::is_same_v<T, EEmissionSpace>)
+			{
+				return {"follow", "world"};
+			}
+			if constexpr (std::is_same_v<T, EDirection>)
+			{
+				return {"radial", "up"};
+			}
+			if constexpr (std::is_same_v<T, ERibbonUV>)
+			{
+				return {"stretch", "repeat"};
+			}
+			if constexpr (std::is_same_v<T, EHistoryLimit>)
+			{
+				return {"seconds", "meters"};
+			}
+			return {};
+		}
+
 		template <typename TOutput>
 		static void Collect(const FEffectLayer& Layer, std::string_view Filter, FScope Scope, TOutput Output)
 		{
@@ -154,7 +197,13 @@ namespace GEE::Editing
 					    return;
 				    }
 				    FProperty Item{std::string(Id), Unit, {}, Min, Max, bExclusive};
-				    if constexpr (requires { Field.has_value(); })
+				    using FField = std::remove_cvref_t<decltype(Field)>;
+				    if constexpr (!Choices<FField>().front().empty())
+				    {
+					    Item.Choices = Choices<FField>();
+					    Item.Value = std::string(Item.Choices[static_cast<std::size_t>(Field)]);
+				    }
+				    else if constexpr (requires { Field.has_value(); })
 				    {
 					    Item.bOptional = true;
 					    if (Field)
@@ -173,7 +222,8 @@ namespace GEE::Editing
 				    {
 					    Item.Value = Field;
 				    }
-				    Item.Type = std::holds_alternative<EBlendMode>(Item.Value) ? EValueType::Blend
+				    Item.Type = Id == "shape.source.points" ? EValueType::Points
+				                : std::holds_alternative<EBlendMode>(Item.Value) ? EValueType::Blend
 				                : std::holds_alternative<EFacing>(Item.Value) ? EValueType::Facing
 				                : Item.bOptional ? (Unit == "s" ? EValueType::Number : EValueType::String)
 				                : std::holds_alternative<double>(Item.Value)        ? EValueType::Number
@@ -210,7 +260,11 @@ namespace GEE::Editing
 					                return;
 				                }
 				                using FField = std::remove_cvref_t<decltype(Field)>;
-				                if constexpr (requires { Field.has_value(); })
+				                if constexpr (!Choices<FField>().front().empty())
+				                {
+					                Field = static_cast<FField>(std::get<std::string>(Value) == Choices<FField>()[1] ? 1 : 0);
+				                }
+				                else if constexpr (requires { Field.has_value(); })
 				                {
 					                if (std::holds_alternative<std::monostate>(Value))
 					                {
