@@ -35,6 +35,11 @@ namespace GEE::Application
 		return State.File.Snapshot.Path;
 	}
 
+	std::expected<std::vector<Persistence::FMissingAsset>, Persistence::FDocumentError> FEditSession::InspectAssets() const
+	{
+		return Persistence::InspectAssets(State);
+	}
+
 	FEditResult FEditSession::ImportImage(FEffectAsset Asset, const std::filesystem::path& Source)
 	{
 		if (Selection.size() != 1 || FilePath().empty() || Asset.Kind != EAssetKind::Image)
@@ -161,8 +166,7 @@ namespace GEE::Application
 		{
 			return {};
 		}
-		const std::expected<std::vector<Persistence::FMissingAsset>, Persistence::FDocumentError> Missing =
-		    Persistence::InspectAssets(State);
+		const std::expected<std::vector<Persistence::FMissingAsset>, Persistence::FDocumentError> Missing = InspectAssets();
 		if (!Missing)
 		{
 			return Failure(Missing.error().Reason);

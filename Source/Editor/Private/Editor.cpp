@@ -1,4 +1,11 @@
 #include "Composition.h"
+#include "McpConnection.h"
+#include "LocalModel.h"
+#include "ProposalChannel.h"
+#include <QJsonDocument>
+#include <QPlainTextEdit>
+#include <QSpinBox>
+#include <string_view>
 #include "CurveEditor.h"
 #include <QDialog>
 #include <QImageReader>
@@ -500,6 +507,7 @@ namespace GEE::Editor
 					Event->ignore();
 					return;
 				}
+				EndConnections();
 				// 開始画面だけで終了した場合は、前回の作業配置を保持する。
 				if (Session)
 				{
@@ -1134,7 +1142,7 @@ namespace GEE::Editor
 				QVBoxLayout* Assistant = new QVBoxLayout(Panel("Assistant", Qt::RightDockWidgetArea, 282));
 				Assistant->setSpacing(4);
 				Assistant->setContentsMargins(8, 4, 8, 6);
-				Assistant->addWidget(BindText(new QLabel, "Offline"));
+				BuildAI(Assistant);
 				Assistant->addWidget(Proposal);
 				Proposal->setTextFormat(Qt::PlainText);
 				Proposal->setObjectName("Proposal");
@@ -1153,11 +1161,23 @@ namespace GEE::Editor
 					ShowDocument();
 				});
 				connect(Halve, &QPushButton::clicked, this, &FEditor::Propose);
-				connect(Accept, &QPushButton::clicked, this, [this]() { Finish(Session->Accept(Request)); });
+				connect(Accept, &QPushButton::clicked, this, [this]()
+				{
+					FProposalChannel* Channel = ActiveChannel();
+					Finish(Channel ? Channel->Accept() : Session->Accept(Request));
+				});
 				Discard->setObjectName("Discard");
 				connect(Discard, &QPushButton::clicked, this, [this]()
 				{
-					Session->Discard();
+					if (FProposalChannel* Channel = ActiveChannel())
+					{
+						CancelModel();
+						Channel->Discard();
+					}
+					else
+					{
+						Session->Discard();
+					}
 					Refresh();
 				});
 			}
@@ -1269,7 +1289,8 @@ namespace GEE::Editor
 			{
 				const FEffectDocument& Doc = Document();
 				const QString Label = QString::fromStdString(Doc.Name);
-				Title->setText("  " + Strings.Text("Composition") + "     /     " + Label);
+				Title->setText("  " + Strings.Text(!bOriginal && Session->Candidate(false) ? "PreviewProposal" : "Composition") +
+				               "     /     " + Label);
 				Title->setToolTip(Label.toHtmlEscaped());
 				Info->setText(Label);
 				Info->setToolTip(Label.toHtmlEscaped());
@@ -1390,16 +1411,284 @@ namespace GEE::Editor
 				UpdateProposal();
 			}
 
+			void BuildAI(QVBoxLayout* Assistant)
+			{
+				QHBoxLayout* Connections = new QHBoxLayout;
+				Connections->addWidget(BindText(Ask, "LocalModel"));
+				Connections->addWidget(External);
+				Assistant->addLayout(Connections);
+				Ask->setObjectName("AskModel");
+				External->setObjectName("External");
+				Instance->setObjectName("Instance");
+				Instance->setReadOnly(true);
+				Instance->hide();
+				Assistant->addWidget(Instance);
+				Allow->setObjectName("AllowMcp");
+				Assistant->addWidget(BindText(Allow, "AllowMcp"));
+				Allow->hide();
+				DetailsButton->setObjectName("ProposalDetails");
+				Assistant->addWidget(BindText(DetailsButton, "ProposalDetails"));
+				DetailsButton->hide();
+				connect(DetailsButton, &QPushButton::clicked, this, [this]()
+				{
+					FProposalChannel* Channel = ActiveChannel();
+					if (Channel)
+					{
+						QDialog Dialog(this);
+						Dialog.setWindowTitle(Strings.Text("ProposalDetails"));
+						QVBoxLayout Layout(&Dialog);
+						QPlainTextEdit Text;
+						Text.setReadOnly(true);
+						QStringList Lines;
+						const auto Format = [](const QJsonValue& Value)
+						{
+							if (Value.isNull())
+							{
+								return QStringLiteral("—");
+							}
+							if (Value.isObject())
+							{
+								return QString::fromUtf8(QJsonDocument(Value.toObject()).toJson());
+							}
+							const QByteArray Array = QJsonDocument(QJsonArray{Value}).toJson(QJsonDocument::Compact);
+							return QString::fromUtf8(Array.mid(1, Array.size() - 2));
+						};
+						for (const QJsonValue& Entry : Channel->Differences())
+						{
+							const QJsonObject Change = Entry.toObject();
+							Lines.append(Change.value("target").toString() + "  /  " + Change.value("property").toString() +
+							    "  [" + Change.value("unit").toString() + "]");
+							Lines.append(Strings.Text("BeforeValue") + "  " + Format(Change.value("before")));
+							Lines.append(Strings.Text("AfterValue") + "  " + Format(Change.value("after")) + "\n");
+						}
+						Text.setPlainText(Lines.join("\n"));
+						Layout.addWidget(&Text);
+						Dialog.resize(640, 440);
+						Dialog.exec();
+					}
+				});
+				connect(Ask, &QPushButton::clicked, this, &FEditor::AskModel);
+				connect(External, &QPushButton::clicked, this, [this]()
+				{
+					if (!Mcp.Instance().isEmpty())
+					{
+						Mcp.Stop();
+						return;
+					}
+					if (Mcp.Listen().isEmpty())
+					{
+						Status("ConnectionError");
+					}
+					UpdateProposal();
+					Instance->selectAll();
+				});
+				connect(Allow, &QPushButton::clicked, this, [this]()
+				{
+					const QString Current = Mcp.Instance();
+					QMessageBox Dialog(QMessageBox::Question, Strings.Text("AllowMcp"),
+					    Strings.Text("ShareScope") + "\n" + QString::fromStdString(Document().Name) + "\n" + Current,
+					    QMessageBox::Yes | QMessageBox::No, this);
+					Dialog.setTextFormat(Qt::PlainText);
+					Dialog.setDefaultButton(QMessageBox::No);
+					Dialog.setObjectName("Permission");
+					if (Dialog.exec() == QMessageBox::Yes && Current == Mcp.Instance() && Mcp.IsReady())
+					{
+						Mcp.Allow();
+					}
+				});
+				Mcp.Changed = [this]()
+				{
+					if (!Session)
+					{
+						return;
+					}
+					if (!Mcp.IsConnected() && Remote)
+					{
+						const bool bRestore = Remote->IsActive();
+						Remote->Discard();
+						Remote.reset();
+						if (bRestore)
+						{
+							ShowDocument();
+						}
+					}
+					if (Mcp.IsAllowed() && !Remote)
+					{
+						Remote.emplace(*Session, Presets);
+					}
+					UpdateProposal();
+				};
+				Mcp.Call = [this](const QString& Tool, const QJsonObject& Arguments)
+				{
+					const bool bWasPending = !Remote->Differences().isEmpty();
+					const QJsonObject Result = Remote->Call(Tool, Arguments);
+					if (bWasPending != !Remote->Differences().isEmpty())
+					{
+						Stop();
+						bOriginal = false;
+						ShowDocument();
+					}
+					UpdateProposalControls();
+					return Result;
+				};
+			}
+
+			FProposalChannel* ActiveChannel()
+			{
+				if (Remote && Remote->IsActive())
+				{
+					return &*Remote;
+				}
+				return Local && Local->IsActive() ? &*Local : nullptr;
+			}
+
+			void CancelModel()
+			{
+				if (Reply)
+				{
+					Reply->disconnect(this);
+					Reply->abort();
+					Reply->deleteLater();
+					Reply = nullptr;
+				}
+			}
+
+			void AskModel()
+			{
+				QDialog Dialog(this);
+				Dialog.setObjectName("ModelDialog");
+				Dialog.setWindowTitle(Strings.Text("LocalModel"));
+				QFormLayout Form(&Dialog);
+				QSpinBox Port;
+				Port.setObjectName("ModelPort");
+				Port.setRange(1, 65535);
+				Port.setValue(QSettings().value("ModelPort", 1234).toInt());
+				QLineEdit Model(QSettings().value("ModelName").toString());
+				Model.setObjectName("ModelName");
+				QPlainTextEdit Prompt;
+				Prompt.setObjectName("Prompt");
+				Form.addRow("127.0.0.1", &Port);
+				Form.addRow(Strings.Text("ModelName"), &Model);
+				Form.addRow(Strings.Text("Prompt"), &Prompt);
+				QStringList Targets;
+				for (const FLayerId& Id : Session->Scope().Selection)
+				{
+					const FEffectLayer& Layer = *std::ranges::find(Document().Layers, Id, &FEffectLayer::LayerId);
+					Targets.append(QString::fromStdString(Layer.Name) + " (" + QString::fromStdString(Id.Value) + ")");
+				}
+				QLabel TargetList(QString::fromStdString(Document().Name) + " / " +
+				    (Targets.isEmpty() ? Strings.Text("NewLayers") : Targets.join(", ")));
+				TargetList.setTextFormat(Qt::PlainText);
+				TargetList.setWordWrap(true);
+				Form.addRow(&TargetList);
+				QLabel Notice(Strings.Text("LocalScope"));
+				Notice.setWordWrap(true);
+				Form.addRow(&Notice);
+				QPushButton Send(Strings.Text("SendModel"));
+				Send.setObjectName("SendModel");
+				Form.addRow(&Send);
+				connect(&Send, &QPushButton::clicked, &Dialog, &QDialog::accept);
+				if (Dialog.exec() != QDialog::Accepted)
+				{
+					return;
+				}
+				if (Prompt.toPlainText().trimmed().isEmpty() || Model.text().trimmed().isEmpty())
+				{
+					Status("RequestError");
+					return;
+				}
+				const QString Mode = Document().Layers.empty() ? "create" : "edit";
+				QJsonObject Context = Local->Call("gee_begin", {{"mode", Mode}});
+				if (Context.contains("code"))
+				{
+					Status("RequestError");
+					return;
+				}
+				// 直接依頼では既定例を送り、MCP ホスト向けの全定義は含めない。
+				Context.remove("layerDefinitions");
+				QSettings().setValue("ModelPort", Port.value());
+				QSettings().setValue("ModelName", Model.text().trimmed());
+				Reply = AI::RequestProposal(Network, Port.value(), Model.text().trimmed(), Prompt.toPlainText(), Context);
+				connect(Reply, &QNetworkReply::finished, this, [this]()
+				{
+					const QJsonObject ProposalData = AI::ReadProposal(*Reply);
+					Reply->deleteLater();
+					Reply = nullptr;
+					const QJsonObject Result = Local->Call("gee_propose", ProposalData);
+					if (!Result.contains("proposalId"))
+					{
+						Local->Discard();
+						Status(Result.value("code") == "staleRequest" ? "Expired" :
+						       ProposalData.isEmpty() ? "ConnectionError" : "InvalidProposal");
+					}
+					else
+					{
+						Stop();
+						bOriginal = false;
+						ShowDocument();
+					}
+					UpdateProposalControls();
+				});
+				UpdateProposalControls();
+			}
+
+			// 作品の交換・終了時には以前の接続と通信中の依頼を持ち越さない。
+			void EndConnections()
+			{
+				CancelModel();
+				if (!Mcp.Instance().isEmpty())
+				{
+					Mcp.Stop();
+				}
+				Local.reset();
+				Remote.reset();
+			}
+
 			void UpdateProposal()
 			{
+				const bool bWasPending = Session->Candidate(false) != nullptr;
+				if (Local && Local->Expire())
+				{
+					CancelModel();
+					Status("Expired");
+				}
+				if (Remote && Remote->Expire())
+				{
+					Status("Expired");
+				}
+				// 言語切替など、後続の再描画がない経路でも失効した候補を画面に残さない。
+				if (bWasPending && !Session->Candidate(false))
+				{
+					bOriginal = false;
+					ShowDocument();
+				}
+				UpdateProposalControls();
+			}
+
+			// 通信の入口で検査済みの場合、同じ操作で素材を再度読み込まない。
+			void UpdateProposalControls()
+			{
+				const FProposalChannel* Channel = ActiveChannel();
 				const bool bPending = Session->Candidate(false) != nullptr;
-				Halve->setEnabled(Count->isEnabled() && Count->value() > 0 && !bPending);
+				const bool bListening = !Mcp.Instance().isEmpty();
+				External->setText(Strings.Text(Mcp.IsAllowed() ? "DisconnectMcp" : bListening ? "StopMcp" : "StartMcp"));
+				Instance->setVisible(bListening);
+				Instance->setText(Mcp.Instance());
+				Allow->setVisible(Mcp.IsReady() && !Mcp.IsAllowed());
+				Ask->setEnabled(!Channel && !bPending && (Document().Layers.empty() || !Session->Scope().Selection.empty()));
+				DetailsButton->setVisible(Channel && bPending);
+				Halve->setEnabled(Count->isEnabled() && Count->value() > 0 && !bPending && !Channel);
 				Accept->setEnabled(bPending);
-				Discard->setEnabled(bPending);
+				Discard->setEnabled(bPending || Channel);
 				Halve->setVisible(!bPending);
 				Compare->setVisible(bPending);
 				Compare->setText(Strings.Text(bOriginal ? "Candidate" : "Compare"));
-				if (Session->Scope().Selection.size() != 1)
+				if (Channel)
+				{
+					Proposal->setText(bPending ? Strings.Text("PendingChanges") + " " + QString::number(Channel->Differences().size())
+					                           : Strings.Text("WaitingModel"));
+				}
+				else if (Session->Scope().Selection.size() != 1)
 				{
 					Proposal->setText(Strings.Text("Idle"));
 				}
@@ -1430,6 +1719,7 @@ namespace GEE::Editor
 
 			void ShowDocument()
 			{
+				UpdateLabels();
 				if (!bOriginal && Session->Candidate(false))
 				{
 					const std::expected<FEffectDocument, FValidationError> Candidate = Session->Preview(false);
@@ -1656,7 +1946,9 @@ namespace GEE::Editor
 
 			void Activate(FLoadedDocument Loaded, bool bRequireSaveAs)
 			{
+				EndConnections();
 				Session = std::make_unique<FEditSession>(std::move(Loaded));
+				Local.emplace(*Session, Presets);
 				if (!Document().Layers.empty())
 				{
 					Session->Select({Document().Layers.front().LayerId}).value();
@@ -1797,6 +2089,16 @@ namespace GEE::Editor
 			const std::array<FEffectLayer, 8> Presets = BuiltInPresets();
 			std::unique_ptr<FEditSession> Session;
 			bool bNeedsPath = true;
+			AI::FMcpConnection Mcp;
+			QNetworkAccessManager Network;
+			QPointer<QNetworkReply> Reply;
+			std::optional<FProposalChannel> Local;
+			std::optional<FProposalChannel> Remote;
+			QPushButton* Ask = new QPushButton;
+			QPushButton* External = new QPushButton;
+			QPushButton* Allow = new QPushButton;
+			QLineEdit* Instance = new QLineEdit;
+			QPushButton* DetailsButton = new QPushButton;
 			std::string Request;
 			QMenu* View = nullptr;
 			QAction* Play = nullptr;
@@ -1845,6 +2147,11 @@ namespace GEE::Editor
 
 int main(int Count, char** Arguments)
 {
+	if (Count >= 2 && std::string_view(Arguments[1]) == "--mcp")
+	{
+		QCoreApplication Bridge(Count, Arguments);
+		return Count == 3 ? GEE::AI::RunBridge(QString::fromLocal8Bit(Arguments[2])) : 2;
+	}
 	QApplication App(Count, Arguments);
 	App.setStyle("Fusion");
 	QPalette Palette = App.palette();

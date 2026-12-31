@@ -24,6 +24,8 @@ namespace GEE::Application
 		const Core::FEffectDocument& Document() const;
 		/** 読込または保存した作品のパス。未保存なら空。 */
 		const std::filesystem::path& FilePath() const;
+		/** 保存先を基準にリンク・欠損を再検査し、素材読込前に参照範囲を確認する。 */
+		[[nodiscard]] std::expected<std::vector<Persistence::FMissingAsset>, Persistence::FDocumentError> InspectAssets() const;
 		/** 検査済みの PNG を素材として登録し、選択層への割当と合わせて一度で取り消せるようにする。 */
 		[[nodiscard]] Editing::FEditResult ImportImage(Core::FEffectAsset Asset, const std::filesystem::path& Source);
 		/** Undo と Redo でも増える版。 */
@@ -59,7 +61,12 @@ namespace GEE::Application
 		/** 選択内の編集か空作品への追加を開始。許可素材は呼出側が指定する。 */
 		[[nodiscard]] std::expected<std::string, Core::FValidationError> BeginRequest(
 		    Editing::EMode Mode, std::vector<Core::FAssetId> Allowed = {});
-		/** 固定提案を検証する。接続やJSONの解釈は含めない。 */
+		/** 選択・ロック変更や履歴操作で失効した依頼を識別する。 */
+		bool HasRequest(const std::string& Id) const
+		{
+			return Request && Request->Id == Id;
+		}
+		/** 提案を検証する。接続やJSONの解釈は含めない。 */
 		[[nodiscard]] Editing::FEditResult Propose(const std::string& RequestId,
 		                                           std::span<const Editing::FCommand> Commands);
 		/** 利用者による採用。仮操作中は保留する。 */
