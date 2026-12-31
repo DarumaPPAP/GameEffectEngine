@@ -122,8 +122,16 @@ namespace GEE::Editing
 		Core::FEmission Value;
 	};
 
+	/** 画像シートと溶解の有無を手動で切り替える。個別の値変更には通常の項目辞書を使う。 */
+	struct FSurfaceOptions
+	{
+		Core::FLayerId Target;
+		std::optional<Core::FSpriteSheet> Sheet;
+		std::optional<Core::FDissolveSettings> Dissolve;
+	};
+
 	/** 追加群、複製、移動はそれぞれ独立した操作。値・キー変更と他層の削除は混在可。 */
-	using FCommand = std::variant<FSet, FPutKey, FRemoveKey, FRemove, FAdd, FDuplicate, FMove, FReplaceEmission>;
+	using FCommand = std::variant<FSet, FPutKey, FRemoveKey, FRemove, FAdd, FDuplicate, FMove, FReplaceEmission, FSurfaceOptions>;
 
 	/** 変更の入口に応じて許可する命令を絞る。 */
 	enum class EMode
@@ -173,6 +181,13 @@ namespace GEE::Editing
 		Core::FEmission Before;
 	};
 
+	/** 表面の任意設定を解除する前の値も保持する。 */
+	struct FSurfaceChange
+	{
+		FSurfaceOptions After;
+		FSurfaceOptions Before;
+	};
+
 	/** 一括確定・復元する自己完結した差分。 */
 	struct FChanges
 	{
@@ -181,7 +196,8 @@ namespace GEE::Editing
 		std::vector<FLayerChange> Layers;
 		std::optional<FOrderChange> Order;
 		std::optional<FEmissionChange> Emission;
-		std::optional<Core::FEffectAsset> ImportedImage;
+		std::optional<FSurfaceChange> Surface;
+		std::optional<Core::FEffectAsset> ImportedAsset;
 		/** 作品の値と順序を一切変更しないか。 */
 		bool IsEmpty() const;
 	};

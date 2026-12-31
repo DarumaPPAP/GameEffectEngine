@@ -123,7 +123,7 @@ namespace GEE::Persistence::Private
 
 namespace GEE::Persistence
 {
-	bool CopyImage(const std::filesystem::path& Source, const std::filesystem::path& Directory,
+	bool CopyAsset(const std::filesystem::path& Source, const std::filesystem::path& Directory,
 	               const Core::FEffectAsset& Asset)
 	{
 		const std::filesystem::path Folder = Directory / L"assets";

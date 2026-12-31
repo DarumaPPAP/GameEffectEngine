@@ -65,6 +65,8 @@ jobs:
         run: |
           $out = 'build/bin/x64/Release/gee_editor'
           Copy-Item build/engines/Notices $out -Recurse
+          python Source/Editor/Examples/CreateExamples.py "$out/Examples"
+          if ($LASTEXITCODE) { exit 1 }
           New-Item build/gpu -ItemType Directory -Force
           Copy-Item "$out/*" build/gpu -Recurse
           $roots = @("$env:ProgramFiles/Google/Chrome/Application", "${env:ProgramFiles(x86)}/Microsoft/Edge/Application")
@@ -80,6 +82,14 @@ jobs:
             if (!$p.WaitForExit(75000)) { $p.Kill(); throw "$api timeout" }
             if ($p.ExitCode -ne 0) { throw "$api failed ($($p.ExitCode))" }
             Write-Host "$api verified"
+            Copy-Item "$out/Examples" "build/gpu/Input-$api" -Recurse
+            foreach ($mode in '--edit','--reload') {
+              if ($mode -eq '--reload') { Move-Item "build/gpu/Input-$api" "build/gpu/Moved-$api" }
+              $p = Start-Process 'build/gpu/GameEffectEngine.exe' -ArgumentList '--smoke-test','--gpu','--materials',$mode,$api -PassThru
+              if (!$p.WaitForExit(90000)) { $p.Kill(); throw "M7 $api $mode timeout" }
+              if ($p.ExitCode -ne 0) { throw "M7 $api $mode failed ($($p.ExitCode))" }
+              Write-Host "M7 PASS $api $mode - examples 07/08, sheet, mask, UV, mesh, missing asset recovery"
+            }
           }
           Move-Item build/gpu/D3D12.png build/gpu/Default-D3D12.png
           foreach ($scale in '1.5','2') {

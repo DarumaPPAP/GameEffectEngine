@@ -12,6 +12,14 @@
 
 namespace GEE::Application
 {
+	/** PNG の取込先。 */
+	enum class EImageSlot
+	{
+		Image,
+		Mask,
+		Noise
+	};
+
 	/** 検証済みの作品と操作状態を単独所有する。同期呼出専用。参照と範囲は次の変更操作まで有効。 */
 	class FEditSession
 	{
@@ -27,7 +35,11 @@ namespace GEE::Application
 		/** 保存先を基準にリンク・欠損を再検査し、素材読込前に参照範囲を確認する。 */
 		[[nodiscard]] std::expected<std::vector<Persistence::FMissingAsset>, Persistence::FDocumentError> InspectAssets() const;
 		/** 検査済みの PNG を素材として登録し、選択層への割当と合わせて一度で取り消せるようにする。 */
-		[[nodiscard]] Editing::FEditResult ImportImage(Core::FEffectAsset Asset, const std::filesystem::path& Source);
+		[[nodiscard]] Editing::FEditResult ImportImage(Core::FEffectAsset Asset, const std::filesystem::path& Source,
+		                                              EImageSlot Slot = EImageSlot::Image);
+		/** 検査済みの OBJ と、その素材を使う層を一度の操作で追加する。 */
+		[[nodiscard]] Editing::FEditResult ImportMesh(Core::FEffectAsset Asset, const std::filesystem::path& Source,
+		                                             Core::FEffectLayer Layer);
 		/** Undo と Redo でも増える版。 */
 		std::uint64_t Revision() const;
 		/** 取り消せる履歴の件数。 */
@@ -85,6 +97,8 @@ namespace GEE::Application
 			std::vector<Core::FAssetId> Allowed;
 			std::optional<Editing::FChanges> Changes;
 		};
+		Editing::FEditResult ImportAsset(Core::FEffectAsset Asset, const std::filesystem::path& Source,
+		                                 const Editing::FCommand& Assign);
 		Editing::FEditResult Commit(Editing::FChanges& Changes);
 		Editing::FEditResult CheckAssets(const Editing::FChanges& Changes, bool bProposal) const;
 		void Advance();
