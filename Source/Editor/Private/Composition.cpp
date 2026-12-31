@@ -483,7 +483,7 @@ namespace GEE::Editor
 					const bool bHistory = std::holds_alternative<Core::FRibbonHistory>(Ribbon->Source);
 					double Along = 0;
 					QPointF Side(1, 0);
-					std::array<float, 4> Previous{};
+					std::array<float, 4> PreviousSection{};
 					float PreviousW = 0;
 					float PreviousU = 0;
 					float PreviousFade = 0;
@@ -506,9 +506,9 @@ namespace GEE::Editor
 						                                   float(Half.x() * ToX), float(Half.y() * ToY)};
 						const double Span = J ? Length(J) : 0;
 						Along += Span;
-						const double Ratio = Along / Total;
-						const float U = float((Ribbon->UV == Core::ERibbonUV::Repeat ? Along : Ratio) + std::fmod(Speed, 1.));
-						const float Fade = Ribbon->Fade > 0 ? float((bHistory ? Ratio : 1 - Ratio) / Ribbon->Fade) : 1;
+						const double LengthRatio = Along / Total;
+						const float U = float((Ribbon->UV == Core::ERibbonUV::Repeat ? Along : LengthRatio) + std::fmod(Speed, 1.));
+						const float Fade = Ribbon->Fade > 0 ? float((bHistory ? LengthRatio : 1 - LengthRatio) / Ribbon->Fade) : 1;
 						if (Span > 0 && PreviousW > FCamera::Near / FCamera::Distance && W > FCamera::Near / FCamera::Distance)
 						{
 							if (Instances.size() >= PreviewCapacity)
@@ -518,10 +518,10 @@ namespace GEE::Editor
 								update();
 								return;
 							}
-							AppendInstance({Previous, Section, {-2, Scroll, PreviousW, float(W)}, Color,
+							AppendInstance({PreviousSection, Section, {-2, Scroll, PreviousW, float(W)}, Color,
 							                {PreviousU, U, PreviousFade, Fade}});
 						}
-						Previous = Section;
+						PreviousSection = Section;
 						PreviousW = float(W);
 						PreviousU = U;
 						PreviousFade = Fade;
