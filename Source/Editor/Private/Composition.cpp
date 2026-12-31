@@ -208,7 +208,7 @@ namespace GEE::Editor
 		Uploaded = 0;
 		if (Renderer)
 		{
-			Renderer->ClearImages();
+			Renderer->ClearAssets();
 		}
 	}
 
