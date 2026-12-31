@@ -55,6 +55,8 @@ namespace GEE::Simulation
 		double AngleDegrees;
 		std::array<double, 2> Trim;
 		double DissolveThreshold;
+		/** 帯だけが持つ世界座標の点列。履歴は過去から現在の順。 */
+		std::vector<FVector> RibbonPoints;
 		bool operator==(const FElement&) const = default;
 	};
 
@@ -65,12 +67,12 @@ namespace GEE::Simulation
 	class FSimulation
 	{
 	  public:
-		/** 値・参照・時間分解能を検査して変換する。帯は未対応。 */
+		/** 値・参照・時間分解能を検査して変換する。帯の参照先は表示順と独立に解決する。 */
 		[[nodiscard]] static std::expected<FSimulation, Core::FValidationError> Compile(
 		    const Core::FEffectDocument& Document);
 		/** この評価データが有効な間だけ参照できる。 */
 		std::span<const FLayer> Layers() const;
-		/** 0以上で作品終端未満の秒を直接評価。候補数が呼出側の予算を超える場合も部分結果を返さない。再利用可能な出力領域は移動で渡す。 */
+		/** 0以上で作品終端未満の秒を直接評価。発生候補と帯の標本の合計が呼出側の予算を超える場合も部分結果を返さない。再利用可能な出力領域は移動で渡す。 */
 		[[nodiscard]] std::expected<FFrame, Core::FValidationError> Evaluate(double TimeSeconds,
 		                                                                     std::size_t MaxCandidates,
 		                                                                     FFrame Storage = {}) const;
@@ -117,6 +119,8 @@ namespace GEE::Simulation
 			std::vector<double> Distances;
 			Core::FEffectTransform Transform;
 			std::vector<FCurve> Curves;
+			std::array<std::size_t, 2> Anchors{};
+			std::vector<std::int64_t> HistoryKeys;
 		};
 		struct FPlacement
 		{
@@ -124,6 +128,8 @@ namespace GEE::Simulation
 			std::array<FVector, 3> Basis;
 		};
 		FPlacement Placement(std::size_t Index, std::int64_t Time) const;
+		bool BuildRibbon(const Core::FRibbonShape& Ribbon, std::int64_t Time, std::uint32_t Hash,
+		                 FElement& OutElement, std::size_t& Remaining) const;
 		bool Sample(const FSource& Source, const FPlacement& Frame, std::int64_t Time, std::uint32_t Hash,
 		            FElement& OutElement) const;
 		std::int64_t Duration;

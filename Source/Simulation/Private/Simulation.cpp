@@ -12,7 +12,7 @@ namespace GEE::Simulation
 {
 	using namespace Core;
 	using namespace Private;
-	namespace
+	namespace Private
 	{
 
 		double Distance(const FVector& A, const FVector& B)
@@ -69,15 +69,26 @@ namespace GEE::Simulation
 			{
 				return std::unexpected(FValidationError{Layer.LayerId.Value, Reason});
 			};
-			if (std::holds_alternative<FRibbonShape>(Layer.Shape))
-			{
-				return Reject("帯の評価は未対応です");
-			}
 			Result.Shared.push_back({Layer.LayerId, Layer.Shape, Layer.Surface});
 			FSource& Source = Result.Sources.emplace_back();
 			if (Layer.ParentLayerId)
 			{
 				Source.Parent = Indices.at(Layer.ParentLayerId->Value);
+			}
+			if (const FRibbonShape* Ribbon = std::get_if<FRibbonShape>(&Layer.Shape))
+			{
+				if (const FRibbonEnds* Ends = std::get_if<FRibbonEnds>(&Ribbon->Source))
+				{
+					Source.Anchors = {Indices.at(Ends->StartLayerId.Value), Indices.at(Ends->EndLayerId.Value)};
+				}
+				if (const FRibbonHistory* History = std::get_if<FRibbonHistory>(&Ribbon->Source))
+				{
+					Source.Anchors[0] = Indices.at(History->TargetLayerId.Value);
+					if (History->Limit == EHistoryLimit::Seconds && Ticks(History->Amount) <= 0)
+					{
+						return Reject("履歴の秒数が表現範囲外です");
+					}
+				}
 			}
 			Source.Start = Ticks(Layer.StartTimeSeconds);
 			Source.End = Ticks(Layer.EndTimeSeconds);
@@ -118,7 +129,7 @@ namespace GEE::Simulation
 					ETarget Target;
 					std::size_t Component;
 				};
-				static constexpr std::array<FBinding, 30> Bindings{
+				static constexpr std::array<FBinding, 32> Bindings{
 				    {{"transform.position.x", ETarget::Position, 0},
 				     {"transform.position.y", ETarget::Position, 1},
 				     {"transform.position.z", ETarget::Position, 2},
@@ -147,6 +158,8 @@ namespace GEE::Simulation
 				     {"shape.angle", ETarget::Angle, 0},
 				     {"shape.trim.start", ETarget::TrimStart, 0},
 				     {"shape.trim.end", ETarget::TrimEnd, 0},
+				     {"shape.source.trim.start", ETarget::TrimStart, 0},
+				     {"shape.source.trim.end", ETarget::TrimEnd, 0},
 				     {"surface.dissolve.threshold", ETarget::Threshold, 0},
 				     {"motion.progress", ETarget::Progress, 0}}};
 				const auto Found = std::ranges::find(Bindings, Track.PropertyId, &FBinding::Id);
@@ -180,6 +193,33 @@ namespace GEE::Simulation
 				}
 			}
 			std::ranges::sort(Source.Curves, {}, &FCurve::Target);
+		}
+		// 前方参照も含めて変換した後で、対象と親の折り返し時刻をまとめる。
+		for (std::size_t Index = 0; Index < Result.Shared.size(); ++Index)
+		{
+			const FRibbonShape* Ribbon = std::get_if<FRibbonShape>(&Result.Shared[Index].Shape);
+			if (!Ribbon || !std::holds_alternative<FRibbonHistory>(Ribbon->Source))
+			{
+				continue;
+			}
+			FSource& Source = Result.Sources[Index];
+			auto& Times = Source.HistoryKeys;
+			for (std::optional<std::size_t> Id = Source.Anchors[0]; Id; Id = Result.Sources[*Id].Parent)
+			{
+				for (const FCurve& Curve : Result.Sources[*Id].Curves)
+				{
+					if (Curve.Target > ETarget::Scale)
+					{
+						break;
+					}
+					for (const FEffectKey& Key : Curve.Keys)
+					{
+						Times.push_back(static_cast<std::int64_t>(Key.Time));
+					}
+				}
+			}
+			std::ranges::sort(Times);
+			Times.erase(std::unique(Times.begin(), Times.end()), Times.end());
 		}
 		return Result;
 	}

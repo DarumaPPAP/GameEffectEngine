@@ -238,6 +238,74 @@ namespace GEE::Tests
 			std::get<FBurstEmission>(Layer.Emission).BurstCount = UINT32_MAX;
 			Check(!FSimulation::Compile(Hit).value().Evaluate(0.2, 100000), "Sim.Capacity");
 		}
+		void TestRibbons(FEffectDocument Hit)
+		{
+			Hit.DurationSeconds = 3;
+			Hit.Layers.resize(3);
+			for (FEffectLayer& Layer : Hit.Layers)
+			{
+				Layer.StartTimeSeconds = 0;
+				Layer.EndTimeSeconds = 3;
+				Layer.Emission = FSingleEmission{};
+				Layer.Motion = {};
+				Layer.Transform = {{}, {}, {1, 1, 1}};
+				Layer.Tracks.clear();
+				Layer.bIsVisible = false;
+			}
+			FEffectLayer& Tail = Hit.Layers[0];
+			FEffectLayer& Target = Hit.Layers[1];
+			FEffectLayer& Parent = Hit.Layers[2];
+			Parent.LayerId.Value = "anchor";
+			Parent.Name = "親";
+			Parent.Shape = Target.Shape;
+			Target.ParentLayerId = Parent.LayerId;
+			Parent.Tracks = {{"transform.position.x", ETimeAxis::Seconds,
+			                  {{{"a"}, 0, 0, EInterpolationMode::Linear}, {{"b"}, 1, 1}}},
+			                 {"transform.position.y", ETimeAxis::Seconds,
+			                  {{{"a"}, 1, 0, EInterpolationMode::Linear}, {{"b"}, 2, 1}}}};
+			Tail.bIsVisible = true;
+			Tail.Shape = FRibbonShape{0.1, ERibbonUV::Stretch, 0.2,
+			                          FRibbonHistory{Target.LayerId, EHistoryLimit::Seconds, 1}};
+			FRibbonShape& Ribbon = std::get<FRibbonShape>(Tail.Shape);
+			const FSimulation Simulation = FSimulation::Compile(Hit).value();
+			FFrame Forward;
+			for (int Frame = 0; Frame <= 90; ++Frame)
+			{
+				Forward = Simulation.Evaluate(Frame / 60., 200, std::move(Forward)).value();
+			}
+			const auto& Points = Forward.at(0).RibbonPoints;
+			Check(Points.size() == 121 && Points.front() == FVector{0.5, 0, 0} &&
+			          Points[60] == FVector{1, 0, 0} && Points.back() == FVector{1, 0.5, 0},
+			      "M6.HistoryCorner");
+			Check(Simulation.Evaluate(2, 200) && Simulation.Evaluate(1.5, 200).value() == Forward &&
+			          !Simulation.Evaluate(1.5, 121), "M6.SeekAndBudget");
+			Ribbon.Source = FRibbonHistory{Target.LayerId, EHistoryLimit::Meters, 0.503};
+			const FFrame Clipped = At(Hit, 1.5);
+			Check(IsNear(Clipped.front().RibbonPoints.front()[0], 0.997), "M6.Distance");
+			Parent.Tracks[0].Keys[1].Time = 1.003;
+			Ribbon.Source = FRibbonHistory{Target.LayerId, EHistoryLimit::Seconds, 0.007};
+			Check(At(Hit, 1.007).front().RibbonPoints.size() == 3, "M6.ParentKeyBetweenSamples");
+			Target.Transform.PositionMeters = {2, 0, 0};
+			Parent.Tracks.push_back({"transform.rotation.z", ETimeAxis::Seconds,
+			                         {{{"a"}, 1, 0, EInterpolationMode::Linear}, {{"b"}, 2, 90}}});
+			Ribbon.Source = FRibbonHistory{Target.LayerId, EHistoryLimit::Seconds, 1};
+			const FFrame Turn = At(Hit, 2);
+			Check(IsNear(Turn.front().RibbonPoints.front()[0], 2 + 1 / 1.003) &&
+			          IsNear(Turn.front().RibbonPoints.back()[1], 3), "M6.WorldHistory");
+			Ribbon.Source = FRibbonEnds{Parent.LayerId, Target.LayerId, 0.4};
+			const FFrame Bolt = At(Hit, 2);
+			const auto& Ends = Bolt.front().RibbonPoints;
+			Check(Ends.front() == FVector{1, 1, 0} && IsNear(Ends.back()[0], 1) && IsNear(Ends.back()[1], 3) &&
+			          Ends.size() > 2 && !IsNear(Ends[1][0], 1) && At(Hit, 2) == Bolt &&
+			          IsNear(At(Hit, 1).front().RibbonPoints.back()[1], 0), "M6.FixedEndpoints");
+			Ribbon.Source = FRibbonPath{{{0, 0, 0}, {0, 0, 0}, {3, 0, 0}, {3, 1, 0}}, {0.25, 1}};
+			Tail.Tracks = {{"shape.source.trim.end", ETimeAxis::LifeRatio,
+			                {{{"a"}, 0, 0.75, EInterpolationMode::Linear}, {{"b"}, 1, 1}}}};
+			const FFrame Cut = At(Hit, 1.5);
+			Check(Cut.front().RibbonPoints == std::vector<FVector>{{1, 0, 0}, {3, 0, 0}, {3, 0.5, 0}},
+			      "M6.Trim");
+		}
+
 		void TestCurves(FEffectDocument Hit)
 		{
 			Hit.Layers.erase(Hit.Layers.begin());
@@ -452,6 +520,7 @@ namespace GEE::Tests
 		TestIntegration(Root);
 		TestEditTiming(Hit);
 		TestEmission(Hit);
+		TestRibbons(Hit);
 		TestCurves(Hit);
 		TestMotion(Hit);
 		TestRegions(Hit);
