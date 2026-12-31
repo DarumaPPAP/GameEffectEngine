@@ -77,7 +77,7 @@ namespace GEE::Editing
 			};
 			if (Changes.Emission)
 			{
-				const auto& Change = *Changes.Emission;
+				const FEmissionChange& Change = *Changes.Emission;
 				Find(Change.After.Target).Emission = bUndo ? Change.Before : Change.After.Value;
 			}
 			for (const FFieldChange& Change : Changes.Fields)

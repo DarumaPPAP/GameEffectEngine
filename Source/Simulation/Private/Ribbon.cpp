@@ -29,10 +29,10 @@ namespace GEE::Simulation
 	                              FElement& OutElement, std::size_t& Remaining) const
 	{
 		const FSource& Source = Sources[OutElement.Birth.LayerIndex];
-		auto& Points = OutElement.RibbonPoints;
+		std::vector<FVector>& Points = OutElement.RibbonPoints;
 		if (const FRibbonPath* Path = std::get_if<FRibbonPath>(&Ribbon.Source))
 		{
-			const auto& Input = Path->Points;
+			const std::vector<FVector>& Input = Path->Points;
 			if (Input.size() > Remaining)
 			{
 				return false;
@@ -47,7 +47,7 @@ namespace GEE::Simulation
 			{
 				return false;
 			}
-			const auto Local = Basis(OutElement.RotationDegrees, OutElement.Scale);
+			const std::array<FVector, 3> Local = Basis(OutElement.RotationDegrees, OutElement.Scale);
 			const auto Append = [&](const FVector& Point)
 			{
 				FVector World = Transform(OutElement.Basis, Transform(Local, Point));
@@ -113,7 +113,7 @@ namespace GEE::Simulation
 		}
 		else
 		{
-			const auto& History = std::get<FRibbonHistory>(Ribbon.Source);
+			const FRibbonHistory& History = std::get<FRibbonHistory>(Ribbon.Source);
 			const bool bDistance = History.Limit == EHistoryLimit::Meters;
 			const std::int64_t Begin = bDistance ? Source.Start : std::max(Source.Start, Time - Ticks(History.Amount));
 			auto Key = std::ranges::lower_bound(Source.HistoryKeys, Time);

@@ -241,6 +241,11 @@ namespace GEE::Editor
 				const int Start = qRound(Index.data(Qt::UserRole).toDouble() * W);
 				const int End = qRound(Index.data(Qt::UserRole + 1).toDouble() * W);
 				const QColor Color = Index.data(Qt::UserRole + 2).value<QColor>();
+				const int Tail = qRound(Index.data(Qt::UserRole + 4).toDouble() * W);
+				if (Tail > End)
+				{
+					Painter->fillRect(X + End, R.center().y() - 2, Tail - End, 4, Color.darker(190));
+				}
 				Painter->fillRect(X + Start, R.top() + 4, End - Start, R.height() - 8, Color.darker(136));
 				Painter->fillRect(X + Start, R.top() + 4, End - Start, 2, Color);
 				const QVariantList Keys = Index.data(Qt::UserRole + 3).toList();
@@ -678,10 +683,11 @@ namespace GEE::Editor
 						{
 							Commands.emplace_back(FAdd{std::move(Layer)});
 						}
-						Finish(Session->Edit(Commands));
-						if (Session->Scope().Selection.size() > 1)
+						const FEditResult Result = Session->Edit(Commands);
+						Finish(Result);
+						if (Result && Session->Scope().Selection.size() > 1)
 						{
-							Rows->selectRow(Rows->currentRow());
+							Rows->setCurrentCell(Rows->currentRow(), 0, QItemSelectionModel::ClearAndSelect | QItemSelectionModel::Rows);
 						}
 					});
 				};
@@ -703,6 +709,7 @@ namespace GEE::Editor
 
 			void ChangeEmission(int Index)
 			{
+				Stop();
 				const FEffectLayer& Layer = *std::ranges::find(Document().Layers, Target(), &FEffectLayer::LayerId);
 				if (Index == static_cast<int>(Layer.Emission.index()))
 				{
@@ -754,7 +761,7 @@ namespace GEE::Editor
 			{
 				Stop();
 				const FEffectLayer& Layer = *std::ranges::find(Document().Layers, Target(), &FEffectLayer::LayerId);
-				const auto& Path = std::get<FRibbonPath>(std::get<FRibbonShape>(Layer.Shape).Source);
+				const FRibbonPath& Path = std::get<FRibbonPath>(std::get<FRibbonShape>(Layer.Shape).Source);
 				QDialog Dialog(this);
 				Dialog.setWindowTitle(Strings.Text("EditPoints"));
 				QVBoxLayout Layout(&Dialog);
@@ -769,7 +776,7 @@ namespace GEE::Editor
 						Table.setItem(Row, I, new QTableWidgetItem(QString::number(Point[I], 'g', 17)));
 					}
 				};
-				for (const auto& Point : Path.Points)
+				for (const std::array<double, 3>& Point : Path.Points)
 				{
 					Insert(Table.rowCount(), Point);
 				}
@@ -794,7 +801,7 @@ namespace GEE::Editor
 					std::vector<std::array<double, 3>> Values;
 					for (int Row = 0; Row < Table.rowCount(); ++Row)
 					{
-						auto& Point = Values.emplace_back();
+						std::array<double, 3>& Point = Values.emplace_back();
 						for (int I = 0; I < 3; ++I)
 						{
 							bool bValid = false;
@@ -1016,7 +1023,7 @@ namespace GEE::Editor
 							Box->addItem(Caption, QString::fromLatin1(Key.data(), Key.size()));
 						}
 					}
-					if (const auto* Value = std::get_if<std::string>(&Found->Value))
+					if (const std::string* Value = std::get_if<std::string>(&Found->Value))
 					{
 						Box->setCurrentIndex(Box->findData(QString::fromStdString(*Value)));
 					}
@@ -1051,9 +1058,8 @@ namespace GEE::Editor
 					Row.Field->setValue(std::holds_alternative<std::monostate>(Item.Value) ? 0 :
 					    bInteger ? std::get<std::uint32_t>(Item.Value) : std::get<double>(Item.Value));
 					Row.Field->setEnabled(Item.bEditable);
-					if (Item.Id.starts_with("transform.") || (Item.Id.starts_with("shape.") &&
-					    Item.Id != "shape.stretch" && Item.Id != "shape.fade" &&
-					    Item.Id != "shape.source.amount" && Item.Id != "shape.source.jitter" && !bInteger))
+					if (Item.Id.starts_with("transform.") || Item.Id == "shape.radius" || Item.Id == "shape.width" ||
+					    Item.Id == "shape.angle" || Item.Id.starts_with("shape.trim.") || Item.Id.starts_with("shape.source.trim."))
 					{
 						AddTrack(Row.Id, Row.Label->text());
 					}
@@ -1579,6 +1585,11 @@ namespace GEE::Editor
 						}
 					}
 					Bar->setData(Qt::UserRole + 3, Keys);
+					if (const FRateEmission* Rate = std::get_if<FRateEmission>(&Layer.Emission); Rate && Rate->ParticlesPerSecond > 0)
+					{
+						// 細線は停止後に残る可能性のある最長寿命の範囲。
+						Bar->setData(Qt::UserRole + 4, std::min(1., (Layer.EndTimeSeconds + Rate->LifeSeconds[1]) / Doc.DurationSeconds));
+					}
 					Rows->setItem(Row, 1, Bar);
 					if (std::ranges::contains(Scope.Selection, Layer.LayerId))
 					{
@@ -2409,7 +2420,7 @@ int main(int Count, char** Arguments)
 	{
 		App.setApplicationName("GameEffectEngineSmoke");
 		if (!App.arguments().contains("--work-load") && !App.arguments().contains("--effects-load") &&
-		    !App.arguments().contains("--area-load"))
+		    !App.arguments().contains("--area-load") && !App.arguments().contains("--spatial-load"))
 		{
 			QSettings().remove("RecentProjects");
 		}

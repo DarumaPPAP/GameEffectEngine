@@ -213,6 +213,14 @@ namespace GEE::Tests
 			          Periodic.at(2).Birth.Cycle == 1 && Periodic.at(2).Birth.Ordinal == 0 &&
 			          Periodic.at(3).Birth.Time == 1100000000,
 			      "Sim.PreviousCycle");
+			const FSimulation Loop = FSimulation::Compile(Hit).value();
+			FFrame Playing;
+			for (int Frame = 0; Frame <= 33; ++Frame)
+			{
+				Playing = Loop.Evaluate(Frame / 30., 10, std::move(Playing)).value();
+			}
+			Check(Playing == Periodic && Loop.Evaluate(1.9, 10) && Loop.Evaluate(1.1, 10).value() == Playing,
+			      "M6.RateSeek");
 			FRateEmission& Rate = std::get<FRateEmission>(Layer.Emission);
 			Rate.ParticlesPerSecond = 0;
 			Check(At(Hit, 0).empty(), "Sim.ZeroRate");
@@ -273,7 +281,7 @@ namespace GEE::Tests
 			{
 				Forward = Simulation.Evaluate(Frame / 60., 200, std::move(Forward)).value();
 			}
-			const auto& Points = Forward.at(0).RibbonPoints;
+			const std::vector<FVector>& Points = Forward.at(0).RibbonPoints;
 			Check(Points.size() == 121 && Points.front() == FVector{0.5, 0, 0} &&
 			          Points[60] == FVector{1, 0, 0} && Points.back() == FVector{1, 0.5, 0},
 			      "M6.HistoryCorner");
@@ -294,7 +302,7 @@ namespace GEE::Tests
 			          IsNear(Turn.front().RibbonPoints.back()[1], 3), "M6.WorldHistory");
 			Ribbon.Source = FRibbonEnds{Parent.LayerId, Target.LayerId, 0.4};
 			const FFrame Bolt = At(Hit, 2);
-			const auto& Ends = Bolt.front().RibbonPoints;
+			const std::vector<FVector>& Ends = Bolt.front().RibbonPoints;
 			Check(Ends.front() == FVector{1, 1, 0} && IsNear(Ends.back()[0], 1) && IsNear(Ends.back()[1], 3) &&
 			          Ends.size() > 2 && !IsNear(Ends[1][0], 1) && At(Hit, 2) == Bolt &&
 			          IsNear(At(Hit, 1).front().RibbonPoints.back()[1], 0), "M6.FixedEndpoints");

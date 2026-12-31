@@ -458,7 +458,7 @@ namespace GEE::Editor
 				                                 float(E.Color[2] * E.Emission), float(E.Opacity)};
 				if (const Core::FRibbonShape* Ribbon = std::get_if<Core::FRibbonShape>(&Layer.Shape))
 				{
-					const auto& Points = E.RibbonPoints;
+					const std::vector<FVector>& Points = E.RibbonPoints;
 					const auto Length = [&](std::size_t J)
 					{
 						const FVector& A = Points[J - 1];

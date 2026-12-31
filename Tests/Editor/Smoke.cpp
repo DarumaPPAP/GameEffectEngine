@@ -225,6 +225,26 @@ namespace GEE::Editor
 			{
 				return 115;
 			}
+			// 同じ帯の両端を保ったまま揺れだけを加え、各表示先から実際の画素を読み戻す。
+			const QList<QPushButton*> Spatial = Window.findChildren<QPushButton*>("SpatialPreset");
+			QDoubleSpinBox* Jitter = Window.findChild<QDoubleSpinBox*>("shape.source.jitter");
+			if (Spatial.size() != 4 || !Jitter)
+			{
+				return 150;
+			}
+			Seek->setValue(0);
+			Spatial[2]->click();
+			const QImage Beam = Read();
+			Jitter->setValue(.22);
+			const QImage Bolt = Read();
+			Undo->trigger();
+			if (Beam.isNull() || Bolt.isNull() || Bolt == Beam || Read() != Beam ||
+			    !Bolt.save(QApplication::applicationDirPath() + "/Beam-" + Api + ".png"))
+			{
+				return 151;
+			}
+			Undo->trigger();
+			Seek->setValue(4700);
 			NextApi->trigger();
 			return QSettings().value("PreviewApi").toString() == NextApi->objectName().mid(3) && Seek->value() == 4700 ? 0 : 51;
 		}
@@ -240,12 +260,16 @@ namespace GEE::Editor
 		const bool bLoadEffects = QApplication::arguments().contains("--effects-load");
 		const bool bSaveWork = QApplication::arguments().contains("--work-save");
 		const bool bLoadWork = QApplication::arguments().contains("--work-load");
-		if (bSaveWork || bLoadWork || bSaveEffects || bLoadEffects || bLoadArea)
+		const bool bSpatial = QApplication::arguments().contains("--spatial");
+		const bool bReload = QApplication::arguments().contains("--spatial-load");
+		const QString SpatialRoot = QApplication::applicationDirPath() + "/Spatial";
+		const QString CombinedPath = SpatialRoot + "/Before.png";
+		if (bSaveWork || bLoadWork || bSaveEffects || bLoadEffects || bLoadArea || bSpatial || bReload)
 		{
 			// ドック寸法に依存せず、同じ投影条件で保存前後の全画素を照合する。
 			Canvas->setFixedSize(480, 270);
 		}
-		if (bLoadWork || bLoadEffects || bLoadArea)
+		if (bLoadWork || bLoadEffects || bLoadArea || bReload)
 		{
 			QMenu* Menu = Window.findChild<QMenu*>("RecentMenu");
 			if (!Menu || Menu->actions().size() != (bLoadArea ? 2 : 1))
@@ -253,6 +277,14 @@ namespace GEE::Editor
 				return 68;
 			}
 			Menu->actions().first()->trigger();
+			if (bReload)
+			{
+				Seek->setValue(600);
+				QApplication::processEvents();
+				const QImage Expected(CombinedPath);
+				return Rows->rowCount() == 8 && !Expected.isNull() && Read() == Expected.convertToFormat(QImage::Format_RGBA8888) &&
+				    Window.close() ? 0 : 175;
+			}
 			Seek->setValue(500);
 			QApplication::processEvents();
 			if (bLoadArea)
@@ -656,7 +688,12 @@ namespace GEE::Editor
 		{
 			return 104;
 		}
-		const QString Path = bSaveEffects ? Directory + "/Effects/Effects.gee.json" :
+		if (bSpatial && !QDir().mkpath(SpatialRoot))
+		{
+			return 176;
+		}
+		const QString Path = bSpatial ? SpatialRoot + "/Combined.gee.json" :
+		    bSaveEffects ? Directory + "/Effects/Effects.gee.json" :
 		    bSaveWork ? Directory + "/OneLayer.gee.json" : Temp.filePath("Empty.gee.json");
 		QApplication::setAttribute(Qt::AA_DontUseNativeDialogs);
 		QTimer::singleShot(0, &Window, [Path]()
@@ -691,6 +728,100 @@ namespace GEE::Editor
 		if (Presets.size() != 8)
 		{
 			return 24;
+		}
+		if (bSpatial)
+		{
+			const QList<QPushButton*> Spatial = Window.findChildren<QPushButton*>("SpatialPreset");
+			QMenu* Menu = Window.findChild<QMenu*>("RecentMenu");
+			if (Spatial.size() != 4 || !Menu || Menu->actions().size() != 1)
+			{
+				return 152;
+			}
+			const QImage Empty = Read();
+			for (int I = 0; I < 4; ++I)
+			{
+				Spatial[I]->click();
+				Seek->setValue(I == 1 ? 3000 : 600);
+				const QImage Before = Read();
+				const QString Id = I == 0 ? "shape.width" : I == 1 ? "shape.source.amount" :
+				    I == 2 ? "shape.source.jitter" : "emit.rate";
+				QDoubleSpinBox* Field = Window.findChild<QDoubleSpinBox*>(Id);
+				if (!Field || !Field->isEnabled() || Rows->rowCount() != (I == 1 || I == 2 ? 3 : 1) ||
+				    Before.isNull() || Before == Empty || !Before.save(Directory + "/Spatial" + QString::number(I + 3) + ".png"))
+				{
+					return 153 + I;
+				}
+				Seek->setValue(4000);
+				Seek->setValue(I == 1 ? 3000 : 600);
+				if (Read() != Before)
+				{
+					return 157 + I;
+				}
+				if (I == 0)
+				{
+					// 同じ時刻、同じ形状のまま非一様な画像のU移動だけを比較する。
+					QPushButton* Import = Window.findChild<QPushButton*>("Import");
+					QDoubleSpinBox* Speed = Window.findChild<QDoubleSpinBox*>("surface.uvSpeed.x");
+					const QString File = Temp.filePath("Stripe.png");
+					QImage Stripe(2, 2, QImage::Format_RGBA8888);
+					Stripe.fill(Qt::white);
+					Stripe.setPixelColor(0, 0, Qt::transparent);
+					Stripe.setPixelColor(0, 1, Qt::transparent);
+					if (!Import || !Speed || !Stripe.save(File))
+					{
+						return 177;
+					}
+					QTimer::singleShot(0, &Window, [File]()
+					{
+						if (QFileDialog* Dialog = qobject_cast<QFileDialog*>(QApplication::activeModalWidget()))
+						{
+							Dialog->selectFile(File);
+							static_cast<QDialog*>(Dialog)->accept();
+						}
+					});
+					Import->click();
+					const QImage Scrolled = Read();
+					Speed->setValue(0);
+					if (Scrolled.isNull() || Scrolled == Before || Read() == Scrolled)
+					{
+						return 178;
+					}
+					Undo->trigger();
+					Undo->trigger();
+					if (Read() != Before)
+					{
+						return 179;
+					}
+				}
+				Field->setValue(I == 3 ? 0 : .25);
+				const QImage After = Read();
+				if (After.isNull() || After == Before)
+				{
+					return 161 + I;
+				}
+				Undo->trigger();
+				if (Read() != Before)
+				{
+					return 165 + I;
+				}
+				Undo->trigger();
+				if (Rows->rowCount() || Read() != Empty)
+				{
+					return 169 + I;
+				}
+			}
+			for (QPushButton* Example : Spatial)
+			{
+				Example->click();
+			}
+			Seek->setValue(600);
+			const QImage Combined = Read();
+			Save->trigger();
+			if (Rows->rowCount() != 8 || Combined.isNull() || Window.windowTitle().contains('*'))
+			{
+				return 173;
+			}
+			return Combined.save(CombinedPath) && Window.close() ? 0 : 174;
 		}
 		if (QApplication::arguments().contains("--ai-test"))
 		{

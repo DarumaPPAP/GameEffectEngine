@@ -199,7 +199,7 @@ namespace GEE::Simulation
 				continue;
 			}
 			FSource& Source = Result.Sources[Index];
-			auto& Times = Source.HistoryKeys;
+			std::vector<std::int64_t>& Times = Source.HistoryKeys;
 			for (std::optional<std::size_t> Id = Source.Anchors[0]; Id; Id = Result.Sources[*Id].Parent)
 			{
 				for (const FCurve& Curve : Result.Sources[*Id].Curves)

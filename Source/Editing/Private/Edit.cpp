@@ -353,7 +353,7 @@ namespace GEE::Editing
 				continue;
 			}
 			Modified.insert(Target->Value);
-			if (const auto* Replacement = std::get_if<FReplaceEmission>(&Command))
+			if (const FReplaceEmission* Replacement = std::get_if<FReplaceEmission>(&Command))
 			{
 				if (Mode != EMode::Manual || Commands.size() != 1 || Layer->Emission.index() == Replacement->Value.index())
 				{
@@ -390,6 +390,13 @@ namespace GEE::Editing
 				    !IsCompatible(*Info, *Set, Mode))
 				{
 					return Reject(Index, "属性・型・単位または操作の組合せが不正です: " + Path);
+				}
+				// 残存量の単位は依頼時の基準で検査する。基準の変更後に辞書を取り直す。
+				if ((Property == "shape.source.limit" || Property == "shape.source.amount") &&
+				    Fields.contains(Target->Value + "/shape.source.limit") &&
+				    Fields.contains(Target->Value + "/shape.source.amount"))
+				{
+					return Reject(Index, "残存の基準と残存量は個別に変更してください");
 				}
 				if (Info->Value != Set->Value)
 				{
