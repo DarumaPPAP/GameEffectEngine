@@ -4,6 +4,7 @@
 #include <QJsonArray>
 #include <QJsonObject>
 #include <QString>
+#include <optional>
 #include <span>
 #include <string>
 
@@ -31,7 +32,7 @@ namespace GEE::Editor
 		QJsonObject Context(bool bDetailed) const;
 		QJsonObject Submit(const QJsonObject& Arguments);
 		void Finish(const QString& State);
-		QJsonArray AssetVersions() const;
+		std::optional<QJsonArray> AssetVersions() const;
 
 		Application::FEditSession& Session;
 		std::span<const Core::FEffectLayer> Presets;

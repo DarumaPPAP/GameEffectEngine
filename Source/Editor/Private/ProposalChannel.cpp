@@ -1,6 +1,8 @@
 #include "ProposalChannel.h"
 #include "McpConnection.h"
+#include <QCryptographicHash>
 #include <QDateTime>
+#include <QFile>
 #include <QFileInfo>
 #include <QJsonDocument>
 #include <QRegularExpression>
@@ -234,14 +236,31 @@ namespace GEE::Editor
 		        {"modes", Modes}, {"assets", AssetsList}, {bDetailed ? "targets" : "selection", Selection}};
 	}
 
-	// 更新判定用のパス・ファイル情報は接続先に返さない。
-	QJsonArray FProposalChannel::AssetVersions() const
+	// 同じサイズ・更新日時で差し替えられた素材も検出する。パスと内容の要約は接続先に渡さない。
+	std::optional<QJsonArray> FProposalChannel::AssetVersions() const
 	{
+		const std::expected<std::vector<Persistence::FMissingAsset>, Persistence::FDocumentError> Missing = Session.InspectAssets();
+		if (!Missing)
+		{
+			return std::nullopt;
+		}
 		QJsonArray Versions;
 		for (const FEffectAsset& Asset : Session.Document().Assets)
 		{
-			const QFileInfo File(QString::fromStdWString((Session.FilePath().parent_path() / Asset.RelativePath).wstring()));
-			Versions.append(QJsonArray{File.absoluteFilePath(), File.size(), File.lastModified().toMSecsSinceEpoch()});
+			const QFileInfo Info(QString::fromStdWString((Session.FilePath().parent_path() / Asset.RelativePath).wstring()));
+			if (std::ranges::contains(*Missing, Asset.AssetId, &Persistence::FMissingAsset::AssetId))
+			{
+				Versions.append(QJsonArray{Info.absoluteFilePath(), QJsonValue::Null});
+				continue;
+			}
+			QFile File(Info.absoluteFilePath());
+			QCryptographicHash Hash(QCryptographicHash::Sha256);
+			if (!File.open(QIODevice::ReadOnly) || !Hash.addData(&File))
+			{
+				return std::nullopt;
+			}
+			Versions.append(QJsonArray{Info.absoluteFilePath(), Info.size(), Info.lastModified().toMSecsSinceEpoch(),
+			                           QString::fromLatin1(Hash.result().toHex())});
 		}
 		return Versions;
 	}
@@ -265,7 +284,8 @@ namespace GEE::Editor
 		}
 		if (Session.HasRequest(Request))
 		{
-			if (Assets == AssetVersions())
+			const std::optional<QJsonArray> Current = AssetVersions();
+			if (Current && Assets == *Current)
 			{
 				return false;
 			}
@@ -410,7 +430,13 @@ namespace GEE::Editor
 			    : Reject("invalidScope", "Create requires an empty document; edit requires a selection");
 		}
 		Request = *Id;
-		Assets = AssetVersions();
+		const std::optional<QJsonArray> Versions = AssetVersions();
+		if (!Versions)
+		{
+			Discard();
+			return Reject("missingAsset", "Unable to verify the shared assets");
+		}
+		Assets = *Versions;
 		QJsonObject Result = Context(true);
 		Result["requestId"] = RequestId();
 		Result["mode"] = Mode;

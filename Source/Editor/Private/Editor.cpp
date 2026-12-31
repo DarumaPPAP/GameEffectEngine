@@ -1528,7 +1528,7 @@ namespace GEE::Editor
 						bOriginal = false;
 						ShowDocument();
 					}
-					UpdateProposal();
+					UpdateProposalControls();
 					return Result;
 				};
 			}
@@ -1618,7 +1618,8 @@ namespace GEE::Editor
 					if (!Result.contains("proposalId"))
 					{
 						Local->Discard();
-						Status(ProposalData.isEmpty() ? "ConnectionError" : "InvalidProposal");
+						Status(Result.value("code") == "staleRequest" ? "Expired" :
+						       ProposalData.isEmpty() ? "ConnectionError" : "InvalidProposal");
 					}
 					else
 					{
@@ -1626,9 +1627,9 @@ namespace GEE::Editor
 						bOriginal = false;
 						ShowDocument();
 					}
-					UpdateProposal();
+					UpdateProposalControls();
 				});
-				UpdateProposal();
+				UpdateProposalControls();
 			}
 
 			// 作品の交換・終了時には以前の接続と通信中の依頼を持ち越さない。
@@ -1645,6 +1646,7 @@ namespace GEE::Editor
 
 			void UpdateProposal()
 			{
+				const bool bWasPending = Session->Candidate(false) != nullptr;
 				if (Local && Local->Expire())
 				{
 					CancelModel();
@@ -1654,6 +1656,18 @@ namespace GEE::Editor
 				{
 					Status("Expired");
 				}
+				// 言語切替など、後続の再描画がない経路でも失効した候補を画面に残さない。
+				if (bWasPending && !Session->Candidate(false))
+				{
+					bOriginal = false;
+					ShowDocument();
+				}
+				UpdateProposalControls();
+			}
+
+			// 通信の入口で検査済みの場合、同じ操作で素材を再度読み込まない。
+			void UpdateProposalControls()
+			{
 				const FProposalChannel* Channel = ActiveChannel();
 				const bool bPending = Session->Candidate(false) != nullptr;
 				const bool bListening = !Mcp.Instance().isEmpty();

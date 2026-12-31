@@ -24,6 +24,8 @@ namespace GEE::Application
 		const Core::FEffectDocument& Document() const;
 		/** 読込または保存した作品のパス。未保存なら空。 */
 		const std::filesystem::path& FilePath() const;
+		/** 保存先を基準にリンク・欠損を再検査し、素材読込前に参照範囲を確認する。 */
+		[[nodiscard]] std::expected<std::vector<Persistence::FMissingAsset>, Persistence::FDocumentError> InspectAssets() const;
 		/** 検査済みの PNG を素材として登録し、選択層への割当と合わせて一度で取り消せるようにする。 */
 		[[nodiscard]] Editing::FEditResult ImportImage(Core::FEffectAsset Asset, const std::filesystem::path& Source);
 		/** Undo と Redo でも増える版。 */
