@@ -1,6 +1,7 @@
 #include "../../Source/Editor/Private/CurveEditor.h"
 #include "../../Source/Editor/Private/Localization.h"
 #include <QTextStream>
+#include <functional>
 #include <QAction>
 #include <QComboBox>
 #include <QItemSelectionModel>
@@ -37,7 +38,7 @@
 
 namespace GEE::Editor
 {
-	int RunProposalTest(QMainWindow& Window);
+	int RunProposalTest(QMainWindow& Window, const QString& Directory, const std::function<QImage()>& Read);
 
 	// CIで実際の入力部品を操作し、単体テストでは見えない接続ミスを検出する。
 	int RunSmokeTest(QMainWindow& Window)
@@ -693,7 +694,8 @@ namespace GEE::Editor
 		}
 		if (QApplication::arguments().contains("--ai-test"))
 		{
-			return RunProposalTest(Window);
+			Canvas->setFixedSize(480, 270);
+			return RunProposalTest(Window, Temp.path(), Read);
 		}
 		if (bSaveEffects)
 		{

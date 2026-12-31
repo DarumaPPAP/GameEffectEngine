@@ -1,6 +1,14 @@
+#include <functional>
 #include <QAction>
 #include <QApplication>
 #include <QCheckBox>
+#include <QDateTime>
+#include <QDir>
+#include <QFileDialog>
+#include <QFileInfo>
+#include <QFile>
+#include <QImage>
+#include <QLabel>
 #include <QDialog>
 #include <QDoubleSpinBox>
 #include <QElapsedTimer>
@@ -118,6 +126,108 @@ namespace GEE::Editor
 			return {{"version", 1}, {"requestId", Request.value("requestId")}, {"operations", Operations}};
 		}
 
+		// パレットだけが異なる同一サイズの PNG を作り、作品側のコピーを更新する。
+		int TestAssetChanges(QMainWindow& Window, FHost& Host, const QString& Directory,
+		                     const std::function<QImage()>& Read, const QJsonValue& Sparks, const QJsonValue& Flash)
+		{
+			const QString Input = Directory + "/input.png";
+			QImage Image(4, 4, QImage::Format_Indexed8);
+			Image.setColor(0, qRgb(255, 80, 20));
+			Image.fill(0);
+			if (!Image.save(Input))
+			{
+				return 150;
+			}
+			QTimer::singleShot(0, &Window, [Input]()
+			{
+				if (QFileDialog* Dialog = qobject_cast<QFileDialog*>(QApplication::activeModalWidget()))
+				{
+					Dialog->selectFile(Input);
+					static_cast<QDialog*>(Dialog)->accept();
+				}
+			});
+			Window.findChild<QPushButton*>("Import")->click();
+			const QDir Folder(Directory + "/assets");
+			const QStringList Files = Folder.entryList({"*.png"}, QDir::Files);
+			if (Files.size() != 1)
+			{
+				return 151;
+			}
+			const QString Path = Folder.filePath(Files.first());
+			const QDateTime Time = QFileInfo(Path).lastModified();
+			const qint64 Size = QFileInfo(Path).size();
+			const auto SetTime = [&](const QDateTime& Stamp)
+			{
+				QFile File(Path);
+				if (!File.open(QIODevice::ReadWrite) || !File.setFileTime(Stamp, QFileDevice::FileModificationTime))
+				{
+					return false;
+				}
+				File.close();
+				return QFileInfo(Path).lastModified() == Stamp;
+			};
+			const auto Begin = [&]() { return Host.Call("gee_begin", {{"mode", "edit"}}); };
+			const auto Submit = [&](const QJsonObject& Request, const QJsonObject& Edit)
+			{
+				return Host.Call("gee_propose", Proposal(Request, {Edit}));
+			};
+			QPushButton* Accept = Window.findChild<QPushButton*>("Accept");
+			QPushButton* Discard = Window.findChild<QPushButton*>("Discard");
+			const QJsonObject Pending = Begin();
+			Image.setColor(0, qRgb(20, 80, 255));
+			if (!Image.save(Path) || !SetTime(Time) || QFileInfo(Path).size() != Size ||
+			    QImage(Path).pixel(0, 0) != Image.pixel(0, 0))
+			{
+				return 152;
+			}
+			const QJsonObject Edit = SetCount(Sparks, 12);
+			const bool bStale = Submit(Pending, Edit).value("code") == "staleRequest";
+			if (Discard->isEnabled())
+			{
+				Discard->click();
+			}
+			const QJsonObject Change = Submit(Begin(), Edit);
+			if (Change.value("status") != "pending" || !QFile::remove(Path) || !QFile::copy(Input, Path) ||
+			    !SetTime(Time) || QFileInfo(Path).size() != Size)
+			{
+				return 153;
+			}
+			Accept->click();
+			const QJsonObject State = Host.Call("gee_status", {{"proposalId", Change.value("proposalId")}});
+			const bool bRejected = State.value("status") == "expired" &&
+			    Window.findChild<QDoubleSpinBox*>("BurstCount")->value() == 24;
+			if (State.value("status") == "applied")
+			{
+				Window.findChild<QAction*>("Undo")->trigger();
+			}
+
+			// 言語切替だけで候補が失効した直後、次の操作より前に実際の描画結果を照合する。
+			QTableWidget* Rows = Window.findChild<QTableWidget*>();
+			Rows->setCurrentCell(2, 0);
+			QLabel* Title = Window.findChild<QLabel*>("CompositionTitle");
+			Window.findChild<QAction*>("en-US")->trigger();
+			const QString OriginalTitle = Title->text();
+			Window.findChild<QAction*>("ja-JP")->trigger();
+			const QImage Original = Read();
+			const QJsonObject Hide{{"op", "set"}, {"target", Flash}, {"property", "visible"}, {"unit", "bool"}, {"value", false}};
+			const QJsonObject Preview = Submit(Begin(), Hide);
+			const QImage Candidate = Read();
+			if (Preview.value("status") != "pending" || Original.isNull() || Candidate.isNull() ||
+			    Original == Candidate || !SetTime(Time.addSecs(10)))
+			{
+				return 154;
+			}
+			Window.findChild<QAction*>("en-US")->trigger();
+			const bool bRestored = !Accept->isEnabled() && Read() == Original && Title->text() == OriginalTitle;
+			const bool bExpired = Host.Call("gee_status", {{"proposalId", Preview.value("proposalId")}})
+			    .value("status") == "expired";
+			Window.findChild<QAction*>("ja-JP")->trigger();
+			Rows->setCurrentCell(0, 0);
+			// 失敗ビットは応答時、採用時、表示復元、状態照合の順。
+			const int Failures = (!bStale ? 1 : 0) | (!bRejected ? 2 : 0) | (!bRestored ? 4 : 0) | (!bExpired ? 8 : 0);
+			return Failures ? 160 + Failures : 0;
+		}
+
 		// 固定応答の HTTP サーバー。実モデルの生成能力とは別に送信範囲と応答の適用先を検査する。
 		bool TestModel(QMainWindow& Window, bool bCreate)
 		{
@@ -176,7 +286,7 @@ namespace GEE::Editor
 		}
 	}
 
-	int RunProposalTest(QMainWindow& Window)
+	int RunProposalTest(QMainWindow& Window, const QString& Directory, const std::function<QImage()>& Read)
 	{
 		QPushButton* Accept = Window.findChild<QPushButton*>("Accept");
 		QPushButton* Discard = Window.findChild<QPushButton*>("Discard");
@@ -319,6 +429,11 @@ namespace GEE::Editor
 		if (Host.Call("gee_status", Status).value("code") != "unknownProposal")
 		{
 			return 143;
+		}
+		const int AssetResult = TestAssetChanges(Window, Host, Directory, Read, Sparks, Delta.at(2).toObject().value("target"));
+		if (AssetResult)
+		{
+			return AssetResult;
 		}
 		Window.findChild<QPushButton*>("External")->click();
 		Count->setValue(19);
