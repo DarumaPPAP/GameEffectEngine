@@ -175,6 +175,20 @@ namespace GEE::Simulation
 					{
 						return Reject("評価値が有限ではありません");
 					}
+					if (const FRibbonShape* Ribbon = std::get_if<FRibbonShape>(&Shared[Index].Shape))
+					{
+						try
+						{
+							if (!BuildRibbon(*Ribbon, Time, Hash, Element, Remaining))
+							{
+								return Reject("帯の標本数または座標が範囲外です");
+							}
+						}
+						catch (const std::bad_alloc&)
+						{
+							return Reject("帯の点列のメモリが不足しています");
+						}
+					}
 				}
 			}
 		}

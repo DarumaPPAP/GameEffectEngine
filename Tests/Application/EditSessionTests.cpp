@@ -108,6 +108,41 @@ namespace GEE::Tests
 			Check(Session.Document() == Expected && !Session.IsDirty(), "Edit.BatchUndo");
 		}
 
+		void TestSpatialEditing(FLoadedDocument Hit)
+		{
+			FEffectLayer& Layer = Hit.Document.Layers[0];
+			Layer.Shape = FRibbonShape{.1, ERibbonUV::Stretch, 0, FRibbonHistory{Ring, EHistoryLimit::Seconds, .5}};
+			FEditSession Session(Hit);
+			Session.Select({Sparks}).value();
+			const auto Set = [&](const char* Id, const char* Unit, FValue Value)
+			{
+				return Session.Edit(std::array<FCommand, 1>{FSet{Sparks, Id, Unit, Value}});
+			};
+			Check(!Set("shape.source.target", "layerId", Sparks.Value) &&
+			          !Set("shape.source.limit", "limit", std::string("frames")) &&
+			          !Set("shape.source.amount", "s", 1e-12) && !Session.UndoCount(), "M6.InvalidTrail");
+			Check(!Session.Edit(std::array<FCommand, 2>{
+			          FSet{Sparks, "shape.source.limit", "limit", std::string("meters")},
+			          FSet{Sparks, "shape.source.amount", "s", 1.}}) && Session.Document() == Hit.Document,
+			      "M6.UnitConflict");
+			Check(Set("shape.source.limit", "limit", std::string("meters")) &&
+			          !Set("shape.source.amount", "s", 1.) && Set("shape.source.amount", "m", 1.) &&
+			          Session.Undo() && Session.Undo() && Session.Document() == Hit.Document, "M6.TrailUnit");
+			const std::string Request = Session.BeginRequest(EMode::Edit).value();
+			const std::array<FCommand, 2> Proposal{FSet{Sparks, "shape.uv", "uv", std::string("repeat")},
+			                                       FSet{Sparks, "shape.fade", "ratio", .25}};
+			Check(Session.Propose(Request, Proposal) && Session.Document() == Hit.Document && Session.Accept(Request) &&
+			          std::get<FRibbonShape>(Session.Document().Layers.front().Shape).UV == ERibbonUV::Repeat &&
+			          Session.Undo() && Session.Document() == Hit.Document, "M6.RibbonProposal");
+			const std::array<FCommand, 1> Rate{FReplaceEmission{Sparks, FRateEmission{10, FPointRegion{}, {.4, .4}, {0, 1}}}};
+			Session.SetLock({Sparks, "emit.count"}, true).value();
+			Check(!Session.Edit(Rate), "M6.ModeLock");
+			Session.SetLock({Sparks, "emit.count"}, false).value();
+			Check(Session.Edit(Rate) && Set("emit.space", "space", std::string("world")) &&
+			          Set("emit.rate", "perSecond", 0.) && Session.Undo() && Session.Undo() && Session.Undo() &&
+			          Session.Document() == Hit.Document, "M6.ModeUndo");
+		}
+
 		void TestConflicts(const FLoadedDocument& Hit)
 		{
 			FEditSession Session(Hit);
@@ -353,6 +388,7 @@ namespace GEE::Tests
 		const std::filesystem::path File = Root / "edit.json";
 		std::filesystem::copy_file("docs/design/effect-data/hit.gee.json", File);
 		const FLoadedDocument Hit = LoadDocument(File).value();
+		TestSpatialEditing(Hit);
 		TestConflicts(Hit);
 		std::filesystem::copy_file("docs/design/effect-data/hit.gee.json", File,
 		                           std::filesystem::copy_options::overwrite_existing);

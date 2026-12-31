@@ -2,6 +2,7 @@
 #include "EffectDocument.h"
 #include <array>
 #include <optional>
+#include <vector>
 
 class QWidget;
 
@@ -14,4 +15,16 @@ namespace GEE::Editor
 
 	/** 同梱の作例や利用者のファイルを開かずに追加できる層の原型。 */
 	std::array<Core::FEffectLayer, 8> BuiltInPresets();
+
+	/** 作例03〜06。参照を持つ層は一括で追加する。 */
+	enum class ESpatialPreset
+	{
+		Slash,
+		Projectile,
+		Beam,
+		Aura
+	};
+
+	/** 作品の終端を超えないよう、作例内の作品秒キーを調整する。 */
+	std::vector<Core::FEffectLayer> SpatialPreset(ESpatialPreset Kind, double DurationSeconds);
 }

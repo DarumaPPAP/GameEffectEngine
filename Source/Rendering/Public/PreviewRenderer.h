@@ -15,6 +15,8 @@ namespace GEE::Rendering
 		std::array<float, 4> YAndDepth;
 		std::array<float, 4> Shape;
 		std::array<float, 4> Color;
+		/** 帯は先頭2行を両端の中心・半幅として使う。ここには両端のUと減衰前の残存比を渡す。 */
+		std::array<float, 4> Ribbon{};
 	};
 
 	/** 表示順を維持した隣接インスタンスの範囲。 */

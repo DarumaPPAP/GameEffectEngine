@@ -69,7 +69,9 @@ namespace GEE::Core
 
 		template <typename TEmission> bool HasValidRanges(const TEmission& Emission)
 		{
-			return IsPositive(Emission.LifeSeconds[0]) && Emission.LifeSeconds[0] <= Emission.LifeSeconds[1] &&
+			return (Emission.Direction == EDirection::Up || Emission.Direction == EDirection::Radial) &&
+			       (Emission.Space == EEmissionSpace::Follow || Emission.Space == EEmissionSpace::World) &&
+			       IsPositive(Emission.LifeSeconds[0]) && Emission.LifeSeconds[0] <= Emission.LifeSeconds[1] &&
 			       IsFinite(Emission.LifeSeconds[1]) && IsNonNegative(Emission.SpeedMetersPerSecond[0]) &&
 			       Emission.SpeedMetersPerSecond[0] <= Emission.SpeedMetersPerSecond[1] &&
 			       IsFinite(Emission.SpeedMetersPerSecond[1]) && IsValidRegion(Emission.Region);
@@ -120,7 +122,8 @@ namespace GEE::Core
 			}
 			if (const FRibbonShape* Ribbon = std::get_if<FRibbonShape>(&Shape))
 			{
-				if (!IsPositive(Ribbon->WidthMeters) || !IsRatio(Ribbon->Fade))
+				if (!IsPositive(Ribbon->WidthMeters) || !IsRatio(Ribbon->Fade) ||
+				    (Ribbon->UV != ERibbonUV::Stretch && Ribbon->UV != ERibbonUV::Repeat))
 				{
 					return false;
 				}
@@ -132,7 +135,9 @@ namespace GEE::Core
 				{
 					return IsNonNegative(Ends->JitterMeters);
 				}
-				return IsPositive(std::get<FRibbonHistory>(Ribbon->Source).Amount);
+				const FRibbonHistory& History = std::get<FRibbonHistory>(Ribbon->Source);
+				return (History.Limit == EHistoryLimit::Seconds || History.Limit == EHistoryLimit::Meters) &&
+				       IsPositive(History.Amount);
 			}
 			return std::holds_alternative<FSolidShape>(Shape) || std::holds_alternative<FMeshShape>(Shape);
 		}
@@ -419,6 +424,14 @@ namespace GEE::Core
 				    (Layer.PeriodSeconds && Ticks(*Layer.PeriodSeconds) <= 0))
 				{
 					return Failure("/start", "発生区間または周期をナノ秒で区別できません");
+				}
+				if (const FRibbonShape* Ribbon = std::get_if<FRibbonShape>(&Layer.Shape))
+				{
+					const FRibbonHistory* History = std::get_if<FRibbonHistory>(&Ribbon->Source);
+					if (History && History->Limit == EHistoryLimit::Seconds && Ticks(History->Amount) <= 0)
+					{
+						return Failure("/shape/source/amount", "履歴の秒数が表現範囲外です");
+					}
 				}
 				const FBurstEmission* Burst = std::get_if<FBurstEmission>(&Layer.Emission);
 				const FRateEmission* Rate = std::get_if<FRateEmission>(&Layer.Emission);

@@ -8,6 +8,7 @@
 #include <string_view>
 #include "CurveEditor.h"
 #include <QDialog>
+#include <QDialogButtonBox>
 #include <QImageReader>
 #include <QUuid>
 #include <QWheelEvent>
@@ -240,6 +241,11 @@ namespace GEE::Editor
 				const int Start = qRound(Index.data(Qt::UserRole).toDouble() * W);
 				const int End = qRound(Index.data(Qt::UserRole + 1).toDouble() * W);
 				const QColor Color = Index.data(Qt::UserRole + 2).value<QColor>();
+				const int Tail = qRound(Index.data(Qt::UserRole + 4).toDouble() * W);
+				if (Tail > End)
+				{
+					Painter->fillRect(X + End, R.center().y() - 2, Tail - End, 4, Color.darker(190));
+				}
 				Painter->fillRect(X + Start, R.top() + 4, End - Start, R.height() - 8, Color.darker(136));
 				Painter->fillRect(X + Start, R.top() + 4, End - Start, 2, Color);
 				const QVariantList Keys = Index.data(Qt::UserRole + 3).toList();
@@ -664,6 +670,31 @@ namespace GEE::Editor
 						ApplyCommand(FAdd{std::move(Added)});
 					});
 				}
+				const auto Example = [&](ESpatialPreset Kind, const char* Caption)
+				{
+					QPushButton* Add = BindText(new QPushButton, Caption);
+					Add->setObjectName("SpatialPreset");
+					PresetButtons.append(Add);
+					List->addWidget(Add);
+					connect(Add, &QPushButton::clicked, this, [this, Kind]()
+					{
+						std::vector<FCommand> Commands;
+						for (FEffectLayer& Layer : SpatialPreset(Kind, Document().DurationSeconds))
+						{
+							Commands.emplace_back(FAdd{std::move(Layer)});
+						}
+						const FEditResult Result = Session->Edit(Commands);
+						Finish(Result);
+						if (Result && Session->Scope().Selection.size() > 1)
+						{
+							Rows->setCurrentCell(Rows->currentRow(), 0, QItemSelectionModel::ClearAndSelect | QItemSelectionModel::Rows);
+						}
+					});
+				};
+				Example(ESpatialPreset::Slash, "Slash");
+				Example(ESpatialPreset::Projectile, "Projectile");
+				Example(ESpatialPreset::Beam, "Beam");
+				Example(ESpatialPreset::Aura, "Aura");
 				List->addStretch();
 				Library->addWidget(BindText(new QLabel, "PresetHint"));
 			}
@@ -674,6 +705,124 @@ namespace GEE::Editor
 				{
 					Button->setVisible(Button->text().contains(Search->text(), Qt::CaseInsensitive));
 				}
+			}
+
+			void ChangeEmission(int Index)
+			{
+				Stop();
+				const FEffectLayer& Layer = *std::ranges::find(Document().Layers, Target(), &FEffectLayer::LayerId);
+				if (Index == static_cast<int>(Layer.Emission.index()))
+				{
+					return;
+				}
+				FEmission Next = FSingleEmission{};
+				const auto Copy = [&](auto& Emit)
+				{
+					std::visit([&](const auto& Current)
+					{
+						if constexpr (requires { Current.Region; })
+						{
+							Emit.Region = Current.Region;
+							Emit.LifeSeconds = Current.LifeSeconds;
+							Emit.SpeedMetersPerSecond = Current.SpeedMetersPerSecond;
+							Emit.Direction = Current.Direction;
+							Emit.Space = Current.Space;
+						}
+					}, Layer.Emission);
+				};
+				if (Index == 1)
+				{
+					FBurstEmission Burst{24, FPointRegion{}, {.5, 1}, {1, 2}};
+					Copy(Burst);
+					Next = Burst;
+				}
+				else if (Index == 2)
+				{
+					FRateEmission Rate{24, FPointRegion{}, {.5, 1}, {1, 2}, EDirection::Up};
+					Copy(Rate);
+					Next = Rate;
+				}
+				if (!std::holds_alternative<FSingleEmission>(Layer.Emission))
+				{
+					QMessageBox Dialog(QMessageBox::Question, Strings.Text("Emission"),
+					    Strings.Text(Index == 0 ? "DropEmission" : "DropCount"), QMessageBox::Ok | QMessageBox::Cancel, this);
+					Dialog.button(QMessageBox::Ok)->setText(Strings.Text("Accept"));
+					Dialog.button(QMessageBox::Cancel)->setText(Strings.Text("Cancel"));
+					if (Dialog.exec() != QMessageBox::Ok)
+					{
+						Inspect();
+						return;
+					}
+				}
+				ApplyCommand(FReplaceEmission{Target(), Next});
+			}
+
+			void EditPoints()
+			{
+				Stop();
+				const FEffectLayer& Layer = *std::ranges::find(Document().Layers, Target(), &FEffectLayer::LayerId);
+				const FRibbonPath& Path = std::get<FRibbonPath>(std::get<FRibbonShape>(Layer.Shape).Source);
+				QDialog Dialog(this);
+				Dialog.setWindowTitle(Strings.Text("EditPoints"));
+				QVBoxLayout Layout(&Dialog);
+				QTableWidget Table(0, 3);
+				Table.setHorizontalHeaderLabels({"X (m)", "Y (m)", "Z (m)"});
+				Layout.addWidget(&Table);
+				const auto Insert = [&](int Row, const std::array<double, 3>& Point)
+				{
+					Table.insertRow(Row);
+					for (int I = 0; I < 3; ++I)
+					{
+						Table.setItem(Row, I, new QTableWidgetItem(QString::number(Point[I], 'g', 17)));
+					}
+				};
+				for (const std::array<double, 3>& Point : Path.Points)
+				{
+					Insert(Table.rowCount(), Point);
+				}
+				QDialogButtonBox Buttons(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
+				Buttons.button(QDialogButtonBox::Ok)->setText(Strings.Text("Accept"));
+				Buttons.button(QDialogButtonBox::Cancel)->setText(Strings.Text("Cancel"));
+				connect(Buttons.addButton(Strings.Text("InsertPoint"), QDialogButtonBox::ActionRole),
+				    &QPushButton::clicked, &Dialog, [&]()
+				{
+					const int Row = Table.currentRow() < 0 ? Table.rowCount() : Table.currentRow() + 1;
+					Insert(Row, {});
+					Table.setCurrentCell(Row, 0);
+				});
+				connect(Buttons.addButton(Strings.Text("DeletePoint"), QDialogButtonBox::ActionRole),
+				    &QPushButton::clicked, &Dialog, [&]() { Table.removeRow(Table.currentRow()); });
+				Layout.addWidget(&Buttons);
+				QLabel Error;
+				Layout.addWidget(&Error);
+				connect(&Buttons, &QDialogButtonBox::rejected, &Dialog, &QDialog::reject);
+				connect(&Buttons, &QDialogButtonBox::accepted, &Dialog, [&]()
+				{
+					std::vector<std::array<double, 3>> Values;
+					for (int Row = 0; Row < Table.rowCount(); ++Row)
+					{
+						std::array<double, 3>& Point = Values.emplace_back();
+						for (int I = 0; I < 3; ++I)
+						{
+							bool bValid = false;
+							Point[I] = Table.item(Row, I)->text().toDouble(&bValid);
+							if (!bValid || !std::isfinite(Point[I]))
+							{
+								Error.setText(Strings.Text("InvalidPoints"));
+								Table.setCurrentCell(Row, I);
+								return;
+							}
+						}
+					}
+					if (Values.size() < 2)
+					{
+						Error.setText(Strings.Text("InvalidPoints"));
+						return;
+					}
+					ApplyCommand(FSet{Target(), "shape.source.points", "m", std::move(Values)});
+					Dialog.accept();
+				});
+				Dialog.exec();
 			}
 
 			void BuildDetails(QFormLayout* Form)
@@ -721,12 +870,35 @@ namespace GEE::Editor
 					connect(Field, &QDoubleSpinBox::valueChanged, this, [this, Field, Id](double Value)
 					{
 						const std::string Unit = Field->property("Unit").toString().toStdString();
-						const FValue Input = Unit == "count" ? FValue{static_cast<std::uint32_t>(Value)} : FValue{Value};
+						const FValue Input = Value == 0 && std::string_view(Id) == "period" ? FValue{} :
+						    Unit == "count" ? FValue{static_cast<std::uint32_t>(Value)} : FValue{Value};
 						ApplyCommand(FSet{Target(), Id, Unit, Input});
 					});
 				};
 				Number("start", "StartTime");
 				Number("end", "EndTime");
+				Number("period", "Period");
+				const auto ChoiceRow = [&](const char* Id, const char* Caption)
+				{
+					QComboBox* Box = new QComboBox;
+					Box->setObjectName(Id);
+					Box->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+					Form->addRow(BindText(new QLabel, Caption), Box);
+					Choices.push_back(Box);
+					connect(Box, &QComboBox::activated, this, [this, Box, Id](int Index)
+					{
+						const QVariant Data = Box->itemData(Index);
+						const FValue Value = Data.isValid() ? FValue{Data.toString().toStdString()} : FValue{};
+						ApplyCommand(FSet{Target(), Id, Box->property("Unit").toString().toStdString(), Value});
+					});
+				};
+				ChoiceRow("parent", "ParentLayer");
+				EmissionMode->setObjectName("emit.mode");
+				Form->addRow(BindText(new QLabel, "Emission"), EmissionMode);
+				connect(EmissionMode, &QComboBox::activated, this, &FEditor::ChangeEmission);
+				Number("emit.rate", "ParticleRate");
+				ChoiceRow("emit.space", "ParticleSpace");
+				ChoiceRow("emit.direction", "ParticleDirection");
 				Number("transform.position.x", "PositionX");
 				Number("transform.position.y", "PositionY");
 				Number("transform.position.z", "PositionZ");
@@ -740,6 +912,20 @@ namespace GEE::Editor
 				Number("shape.trim.start", "TrimStart");
 				Number("shape.trim.end", "TrimEnd");
 				Number("shape.copies", "Copies");
+				ChoiceRow("shape.source.start", "BeamStart");
+				ChoiceRow("shape.source.end", "BeamEnd");
+				Number("shape.source.jitter", "Jitter");
+				ChoiceRow("shape.source.target", "TrailTarget");
+				ChoiceRow("shape.source.limit", "TrailLimit");
+				Number("shape.source.amount", "TrailAmount");
+				Form->addRow(BindText(PathButton, "EditPoints"));
+				connect(PathButton, &QPushButton::clicked, this, &FEditor::EditPoints);
+				Number("shape.source.trim.start", "TrimStart");
+				Number("shape.source.trim.end", "TrimEnd");
+				Number("shape.fade", "RibbonFade");
+				ChoiceRow("shape.uv", "RibbonUV");
+				Number("surface.uvSpeed.x", "SpeedU");
+				Number("surface.uvSpeed.y", "SpeedV");
 				Number("shape.stretch", "Stretch");
 				Number("emit.life.min", "LifeMin");
 				Number("emit.life.max", "LifeMax");
@@ -793,6 +979,55 @@ namespace GEE::Editor
 				AddTrack("transform.scale.y", Strings.Text("ScaleY"));
 				AddTrack("transform.scale.z", Strings.Text("ScaleZ"));
 				const std::vector<FProperty> Items = Properties(Layer, Session->Scope());
+				EmissionMode->clear();
+				EmissionMode->addItems({Strings.Text("Single"), Strings.Text("Burst"), Strings.Text("Rate")});
+				EmissionMode->setCurrentIndex(static_cast<int>(Layer.Emission.index()));
+				EmissionMode->setEnabled(!bLocked);
+				Details->setRowVisible(PathButton, std::ranges::contains(Items, "shape.source.points", &FProperty::Id));
+				PathButton->setEnabled(!bLocked);
+				for (QComboBox* Box : Choices)
+				{
+					const auto Found = std::ranges::find(Items, Box->objectName().toStdString(), &FProperty::Id);
+					Details->setRowVisible(Box, Found != Items.end());
+					Box->clear();
+					if (Found == Items.end())
+					{
+						continue;
+					}
+					Box->setEnabled(Found->bEditable);
+					Box->setProperty("Unit", QString::fromLatin1(Found->Unit.data(), Found->Unit.size()));
+					if (Found->Unit == "layerId")
+					{
+						if (Found->bOptional)
+						{
+							Box->addItem(Strings.Text("None"));
+						}
+						int Row = 0;
+						for (const FEffectLayer& Other : Document().Layers)
+						{
+							++Row;
+							if (Other.LayerId != Layer.LayerId)
+							{
+								Box->addItem(QString::number(Row) + "  " + QString::fromStdString(Other.Name),
+								             QString::fromStdString(Other.LayerId.Value));
+							}
+						}
+					}
+					else
+					{
+						for (const std::string_view Key : Found->Choices)
+						{
+							const QString Caption = Strings.Text(Key == "world" ? "World" : Key == "follow" ? "Follow" :
+							    Key == "radial" ? "Radial" : Key == "up" ? "Upward" : Key == "stretch" ? "FitUV" :
+							    Key == "repeat" ? "RepeatUV" : Key == "seconds" ? "TrailTime" : "TrailDistance");
+							Box->addItem(Caption, QString::fromLatin1(Key.data(), Key.size()));
+						}
+					}
+					if (const std::string* Value = std::get_if<std::string>(&Found->Value))
+					{
+						Box->setCurrentIndex(Box->findData(QString::fromStdString(*Value)));
+					}
+				}
 				for (const FNumber& Row : Numbers)
 				{
 					const auto Found = std::ranges::find(Items, Row.Id, &FProperty::Id);
@@ -812,10 +1047,19 @@ namespace GEE::Editor
 					Row.Field->setSingleStep(bInteger || Item.Unit == "deg" || Item.Unit == "deg/s" ? 1. : .01);
 					Row.Field->setRange(Item.Minimum.value_or(-std::numeric_limits<double>::max()),
 					                    Item.Maximum.value_or(std::numeric_limits<double>::max()));
-					Row.Field->setValue(bInteger ? std::get<std::uint32_t>(Item.Value) : std::get<double>(Item.Value));
+					if (Item.Id == "shape.source.amount")
+					{
+						Row.Field->setSuffix(Item.Unit == "s" ? " s" : " m");
+					}
+					if (Item.Id == "period")
+					{
+						Row.Field->setSpecialValueText(Strings.Text("None"));
+					}
+					Row.Field->setValue(std::holds_alternative<std::monostate>(Item.Value) ? 0 :
+					    bInteger ? std::get<std::uint32_t>(Item.Value) : std::get<double>(Item.Value));
 					Row.Field->setEnabled(Item.bEditable);
-					if (Item.Id.starts_with("transform.") || (Item.Id.starts_with("shape.") &&
-					    Item.Id != "shape.stretch" && !bInteger))
+					if (Item.Id.starts_with("transform.") || Item.Id == "shape.radius" || Item.Id == "shape.width" ||
+					    Item.Id == "shape.angle" || Item.Id.starts_with("shape.trim.") || Item.Id.starts_with("shape.source.trim."))
 					{
 						AddTrack(Row.Id, Row.Label->text());
 					}
@@ -929,7 +1173,8 @@ namespace GEE::Editor
 				const FLineShape* Line = std::get_if<FLineShape>(&Layer.Shape);
 				const QString Shape = Arc ? Strings.Text(Arc->Kind == EArcKind::Ring ? "Ring" :
 				    Arc->Kind == EArcKind::Circle ? "Circle" : "Sector") :
-				    Line ? Strings.Text(Line->Kind == ELineKind::Line ? "Line" : "Polyline") : Strings.Text("Plane");
+				    Line ? Strings.Text(Line->Kind == ELineKind::Line ? "Line" : "Polyline") :
+				    std::holds_alternative<FRibbonShape>(Layer.Shape) ? Strings.Text("Ribbon") : Strings.Text("Plane");
 				QDialog Dialog(this);
 				Dialog.setWindowTitle(Strings.Text("Nodes") + " · " + Name->text());
 				QHBoxLayout Layout(&Dialog);
@@ -1340,6 +1585,11 @@ namespace GEE::Editor
 						}
 					}
 					Bar->setData(Qt::UserRole + 3, Keys);
+					if (const FRateEmission* Rate = std::get_if<FRateEmission>(&Layer.Emission); Rate && Rate->ParticlesPerSecond > 0)
+					{
+						// 細線は停止後に残る可能性のある最長寿命の範囲。
+						Bar->setData(Qt::UserRole + 4, std::min(1., (Layer.EndTimeSeconds + Rate->LifeSeconds[1]) / Doc.DurationSeconds));
+					}
 					Rows->setItem(Row, 1, Bar);
 					if (std::ranges::contains(Scope.Selection, Layer.LayerId))
 					{
@@ -2029,7 +2279,7 @@ namespace GEE::Editor
 				for (const FEffectLayer& Layer : Next->Document.Layers)
 				{
 					if (!std::holds_alternative<FArcShape>(Layer.Shape) && !std::holds_alternative<FPlaneShape>(Layer.Shape) &&
-					    !std::holds_alternative<FLineShape>(Layer.Shape))
+					    !std::holds_alternative<FLineShape>(Layer.Shape) && !std::holds_alternative<FRibbonShape>(Layer.Shape))
 					{
 						QMessageBox::warning(this, Strings.Text("Open"), Strings.Text("Unsupported"));
 						return;
@@ -2056,6 +2306,9 @@ namespace GEE::Editor
 			};
 			std::vector<FCommon> CommonFields;
 			std::vector<FNumber> Numbers;
+			std::vector<QComboBox*> Choices;
+			QComboBox* EmissionMode = new QComboBox;
+			QPushButton* PathButton = new QPushButton;
 			QFormLayout* Details = nullptr;
 			QAction* Duplicate = nullptr;
 			QAction* Remove = nullptr;
@@ -2167,7 +2420,7 @@ int main(int Count, char** Arguments)
 	{
 		App.setApplicationName("GameEffectEngineSmoke");
 		if (!App.arguments().contains("--work-load") && !App.arguments().contains("--effects-load") &&
-		    !App.arguments().contains("--area-load"))
+		    !App.arguments().contains("--area-load") && !App.arguments().contains("--spatial-load"))
 		{
 			QSettings().remove("RecentProjects");
 		}

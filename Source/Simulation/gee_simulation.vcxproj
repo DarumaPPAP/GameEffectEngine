@@ -33,6 +33,7 @@
     <ClCompile Include="Private\Evaluation.cpp" />
     <ClCompile Include="Private\Emission.cpp" />
     <ClCompile Include="Private\Motion.cpp" />
+    <ClCompile Include="Private\Ribbon.cpp" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\Core\gee_core.vcxproj">

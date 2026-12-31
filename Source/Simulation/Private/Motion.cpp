@@ -148,6 +148,14 @@ namespace GEE::Simulation
 			OutElement.WidthMeters = Line->WidthMeters;
 			OutElement.Trim = Line->Trim;
 		}
+		if (const FRibbonShape* Ribbon = std::get_if<FRibbonShape>(&Layer.Shape))
+		{
+			OutElement.WidthMeters = Ribbon->WidthMeters;
+			if (const FRibbonPath* Path = std::get_if<FRibbonPath>(&Ribbon->Source))
+			{
+				OutElement.Trim = Path->Trim;
+			}
+		}
 		double Progress = Motion.Progress.value_or(0);
 		for (const FCurve& Curve : Source.Curves)
 		{

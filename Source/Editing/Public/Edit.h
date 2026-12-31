@@ -1,6 +1,7 @@
 #pragma once
 #include "EffectDocument.h"
 #include "DocumentValidation.h"
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <expected>
@@ -15,7 +16,8 @@
 namespace GEE::Editing
 {
 	/** 省略可能な参照の解除は空値。型変換や単位変換は行わない。 */
-	using FValue = std::variant<std::monostate, bool, std::uint32_t, double, std::string, Core::EBlendMode, Core::EFacing>;
+	using FValue = std::variant<std::monostate, bool, std::uint32_t, double, std::string, Core::EBlendMode, Core::EFacing,
+	                            std::vector<std::array<double, 3>>>;
 
 	/** 省略時にも保持する属性型。 */
 	enum class EValueType
@@ -24,6 +26,7 @@ namespace GEE::Editing
 		Integer,
 		Blend,
 		Facing,
+		Points,
 		Number,
 		String
 	};
@@ -40,6 +43,7 @@ namespace GEE::Editing
 		bool bKeyed = false;
 		bool bOptional = false;
 		EValueType Type{};
+		std::array<std::string_view, 2> Choices{};
 	};
 
 	/** 空の属性IDは層全体の保護を示す。 */
@@ -111,8 +115,15 @@ namespace GEE::Editing
 		std::size_t Index;
 	};
 
+	/** 発生方式を手動で切り替える。既存の放出条件を復元できるよう方式全体を差し替える。 */
+	struct FReplaceEmission
+	{
+		Core::FLayerId Target;
+		Core::FEmission Value;
+	};
+
 	/** 追加群、複製、移動はそれぞれ独立した操作。値・キー変更と他層の削除は混在可。 */
-	using FCommand = std::variant<FSet, FPutKey, FRemoveKey, FRemove, FAdd, FDuplicate, FMove>;
+	using FCommand = std::variant<FSet, FPutKey, FRemoveKey, FRemove, FAdd, FDuplicate, FMove, FReplaceEmission>;
 
 	/** 変更の入口に応じて許可する命令を絞る。 */
 	enum class EMode
@@ -155,6 +166,13 @@ namespace GEE::Editing
 		std::size_t Before;
 	};
 
+	/** 発生方式と設定の変更前後。 */
+	struct FEmissionChange
+	{
+		FReplaceEmission After;
+		Core::FEmission Before;
+	};
+
 	/** 一括確定・復元する自己完結した差分。 */
 	struct FChanges
 	{
@@ -162,6 +180,7 @@ namespace GEE::Editing
 		std::vector<FTrackChange> Tracks;
 		std::vector<FLayerChange> Layers;
 		std::optional<FOrderChange> Order;
+		std::optional<FEmissionChange> Emission;
 		std::optional<Core::FEffectAsset> ImportedImage;
 		/** 作品の値と順序を一切変更しないか。 */
 		bool IsEmpty() const;
