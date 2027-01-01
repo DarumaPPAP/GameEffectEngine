@@ -296,7 +296,7 @@ namespace GEE::Editor
 			{
 				const double T = Input / (Plot.bLife ? 100. : 1.);
 				const FEffectKey* Target = AtTime(T);
-				if (Target && Target != Original)
+				if (Target != Original)
 				{
 					const double Entered = Value.value();
 					const bool bEdited = Entered != DisplayValue;
@@ -306,7 +306,12 @@ namespace GEE::Editor
 						Value.setValue(Entered);
 					}
 				}
-				Original = Target;
+				else if (!Target && Value.value() == DisplayValue && !Plot.Keys.empty())
+				{
+					// 時刻だけを変更した新規キーは、移動先での評価値を初期値にする。
+					Value.setValue(Simulation::Interpolate(Plot.Keys, T));
+					DisplayValue = Value.value();
+				}
 			}
 		});
 		QObject::connect(&Axis, &QComboBox::currentIndexChanged, &Dialog, Load);
