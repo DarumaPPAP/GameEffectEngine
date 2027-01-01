@@ -989,6 +989,12 @@ namespace GEE::Editor
 					connect(Box, &QComboBox::activated, this, [this, Box](int Index)
 					{
 						const std::string Id = Box->itemData(Index).toString().toStdString();
+						if (!Id.empty() && !Canvas->HasAsset({Id}))
+						{
+							Status("InvalidAssets");
+							Inspect();
+							return;
+						}
 						const FEffectSurface& Surface = SelectedLayer().Surface;
 						if (Box == Noise && (Id.empty() || !Surface.Dissolve))
 						{
@@ -1974,7 +1980,7 @@ namespace GEE::Editor
 					}
 					if (Mcp.IsAllowed() && !Remote)
 					{
-						Remote.emplace(*Session, Presets);
+						Remote.emplace(*Session, *Canvas, Presets);
 					}
 					UpdateProposal();
 				};
@@ -2408,7 +2414,7 @@ namespace GEE::Editor
 			{
 				EndConnections();
 				Session = std::make_unique<FEditSession>(std::move(Loaded));
-				Local.emplace(*Session, Presets);
+				Local.emplace(*Session, *Canvas, Presets);
 				if (!Document().Layers.empty())
 				{
 					Session->Select({Document().Layers.front().LayerId}).value();

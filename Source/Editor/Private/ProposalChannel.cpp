@@ -1,11 +1,13 @@
 #include "ProposalChannel.h"
+#include "Composition.h"
 #include "McpConnection.h"
 #include <QCryptographicHash>
 #include <QDateTime>
 #include <QFile>
 #include <QFileInfo>
-#include <QJsonDocument>
+#include <QImage>
 #include <QImageReader>
+#include <QJsonDocument>
 #include <QRegularExpression>
 #include <algorithm>
 #include <cmath>
@@ -206,6 +208,10 @@ namespace GEE::Editor
 		QJsonArray Modes;
 		for (const FEffectAsset& Asset : Document.Assets)
 		{
+			if (!Canvas.HasAsset(Asset.AssetId))
+			{
+				continue;
+			}
 			AssetsList.append(QJsonObject{{"id", QString::fromStdString(Asset.AssetId.Value)},
 			                             {"kind", Asset.Kind == EAssetKind::Image ? "image" : "mesh"}});
 		}
@@ -393,8 +399,29 @@ namespace GEE::Editor
 			}
 			return Failure;
 		}
-		// 複数項目を同時に変える提案は、確定前の最終的な組み合わせで分割数を確認する。
 		const FChanges& Candidate = *Session.Candidate(false);
+		// 読込後から依頼開始までに破損した PNG は、登録済みでも新たに割り当てない。
+		for (const FFieldChange& Field : Candidate.Fields)
+		{
+			const std::string* AssetId = std::get_if<std::string>(&Field.After.Value);
+			if (Field.After.Unit != "assetId" || !AssetId)
+			{
+				continue;
+			}
+			const auto Asset = std::ranges::find(Session.Document().Assets, FAssetId{*AssetId}, &FEffectAsset::AssetId);
+			if (Asset->Kind == EAssetKind::Image)
+			{
+				const QString Path = QString::fromStdWString((Session.FilePath().parent_path() / Asset->RelativePath).wstring());
+				QImageReader Reader(Path, "png");
+				Reader.setAutoDetectImageFormat(false);
+				if (Reader.read().isNull())
+				{
+					Discard();
+					return Reject("missingAsset", "Unable to read the assigned image");
+				}
+			}
+		}
+		// 複数項目を同時に変える提案は、確定前の最終的な組み合わせで分割数を確認する。
 		const bool bCheckSheets = std::ranges::any_of(Candidate.Fields, [](const FFieldChange& Field)
 		{
 			return Field.After.Property == "surface.image" || Field.After.Property.starts_with("surface.sheet.");
@@ -423,12 +450,7 @@ namespace GEE::Editor
 				{
 					continue;
 				}
-				const auto Asset = std::ranges::find(Proposed->Assets, *Surface.ImageId, &FEffectAsset::AssetId);
-				const QString Path = QString::fromStdWString((Session.FilePath().parent_path() / Asset->RelativePath).wstring());
-				QImageReader Reader(Path, "png");
-				Reader.setAutoDetectImageFormat(false);
-				const QSize Size = Reader.size();
-				if (!Size.isValid() || !Surface.Sheet->CanDivide(std::uint32_t(Size.width()), std::uint32_t(Size.height())))
+				if (!Canvas.CanDivide(*Surface.ImageId, *Surface.Sheet))
 				{
 					Discard();
 					return Reject("invalidValue", "Sheet grid must divide the image evenly");
@@ -436,7 +458,7 @@ namespace GEE::Editor
 			}
 		}
 		States[Id] = "pending";
-		Changes = Describe(*Session.Candidate(false));
+		Changes = Describe(Candidate);
 		return {{"proposalId", Id}, {"status", "pending"}, {"differences", Changes}};
 	}
 
@@ -469,7 +491,10 @@ namespace GEE::Editor
 		std::vector<FAssetId> Allowed;
 		for (const FEffectAsset& Asset : Session.Document().Assets)
 		{
-			Allowed.push_back(Asset.AssetId);
+			if (Canvas.HasAsset(Asset.AssetId))
+			{
+				Allowed.push_back(Asset.AssetId);
+			}
 		}
 		const std::expected<std::string, FValidationError> Id =
 		    Session.BeginRequest(bCreate ? EMode::Create : EMode::Edit, std::move(Allowed));

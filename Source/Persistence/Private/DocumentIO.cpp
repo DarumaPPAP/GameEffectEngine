@@ -62,7 +62,7 @@ namespace GEE::Persistence
 		}
 		FFileSnapshot Snapshot = MakeSnapshot(std::move(*Path), std::move(*Bytes), *Document);
 		std::expected<std::vector<FMissingAsset>, FDocumentError> Missing =
-		    Private::CheckAssets(*Document, Snapshot.Path.parent_path(), Snapshot.AssetPaths);
+		    Private::CheckAssets(*Document, Snapshot.Path.parent_path());
 		if (!Missing)
 		{
 			return std::unexpected(Missing.error());
@@ -73,7 +73,7 @@ namespace GEE::Persistence
 	std::expected<std::vector<FMissingAsset>, FDocumentError> InspectAssets(const FLoadedDocument& Loaded)
 	{
 		const FFileSnapshot& Snapshot = Loaded.File.Snapshot;
-		return Private::CheckAssets(Loaded.Document, Snapshot.Path.parent_path(), Snapshot.AssetPaths);
+		return Private::CheckAssets(Loaded.Document, Snapshot.Path.parent_path());
 	}
 
 	std::expected<FSaveResult, FDocumentError> SaveDocument(const Core::FEffectDocument& Document,

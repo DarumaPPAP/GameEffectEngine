@@ -286,9 +286,40 @@ namespace GEE::Editor
 			}
 			Choose(MeshFile);
 			Import->click();
-			if (Rows->rowCount() != 3 || Read() == Barrier)
+			const QImage WithImport = Read();
+			if (Rows->rowCount() != 3 || WithImport.isNull() || WithImport == Barrier)
 			{
 				return 186;
+			}
+			// 保存前の新規素材が欠けても、元の球面と破片はそのまま描画する。
+			const QString Imported = Window.findChild<QComboBox*>("Mesh")->currentData(Qt::ToolTipRole).toString();
+			if (!Imported.startsWith("assets/mesh-"))
+			{
+				return 191;
+			}
+			const QString Copy = Root + "Barrier/" + Imported;
+			if (!QFile::rename(Copy, Copy + ".missing"))
+			{
+				return 192;
+			}
+			bWarned = false;
+			QTimer::singleShot(0, &Window, [&bWarned, Imported]()
+			{
+				if (QMessageBox* Box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget()))
+				{
+					bWarned = Box->text().contains(Imported) && Box->text().contains("shard.obj");
+					Box->accept();
+				}
+			});
+			Reload->click();
+			if (!bWarned || Read() != Barrier || !QFile::rename(Copy + ".missing", Copy))
+			{
+				return 193;
+			}
+			Reload->click();
+			if (Read() != WithImport)
+			{
+				return 194;
 			}
 			Undo->trigger();
 			return Rows->rowCount() == 2 && Read() == Barrier ? 0 : 187;

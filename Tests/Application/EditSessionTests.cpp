@@ -3,10 +3,12 @@
 #include "yyjson.h"
 #include <algorithm>
 #include <array>
+#include <expected>
 #include <fstream>
 #include <memory>
 #include <stdexcept>
 #include <utility>
+#include <vector>
 
 namespace GEE::Tests
 {
@@ -418,6 +420,14 @@ namespace GEE::Tests
 			Session.Undo().value();
 			Check(Session.Document() == WithMask, "Edit.MeshUndo");
 			Session.Redo().value();
+			std::filesystem::rename(Folder / Mesh.RelativePath, Folder / "hold.obj");
+			const std::expected<std::vector<FMissingAsset>, FDocumentError> Missing = Session.InspectAssets();
+			Check(Missing && Missing->size() == 1 && Missing->front().AssetId == Mesh.AssetId &&
+			          Missing->front().Layers.size() == 1 &&
+			          Missing->front().Layers.front() == Session.Document().Layers.front().LayerId,
+			      "Edit.UnsavedMeshMissing");
+			Check(!Session.Save() && Session.IsDirty(), "Edit.UnsavedMeshBlocksSave");
+			std::filesystem::rename(Folder / "hold.obj", Folder / Mesh.RelativePath);
 			Session.Save().value();
 			const std::filesystem::path Moved = Root / "moved-materials";
 			std::filesystem::rename(Folder, Moved);
