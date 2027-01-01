@@ -16,6 +16,8 @@
 #include <QDialogButtonBox>
 #include <QTableWidget>
 #include <QTimer>
+#include <QLabel>
+#include <QEventLoop>
 #include <QFileDialog>
 #include <QFileInfo>
 #include <QTemporaryDir>
@@ -829,6 +831,40 @@ namespace GEE::Editor
 		{
 			return 19;
 		}
+		// 1コマが目盛の最小刻みより短い場合も、往復で正確な時刻に戻る。
+		QTimer::singleShot(0, &Window, []()
+		{
+			QWidget* Dialog = QApplication::activeModalWidget();
+			Dialog->findChild<QLineEdit*>("duration")->setText("600");
+			Dialog->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok)->click();
+		});
+		New->trigger();
+		QLabel* Stamp = Window.findChild<QLabel*>("Time");
+		QAction* Loop = Window.findChild<QAction*>("LoopPlayback");
+		QAction* Playback = Window.findChild<QAction*>("Play");
+		QKeyEvent Right(QEvent::KeyPress, Qt::Key_Right, Qt::NoModifier);
+		QKeyEvent Left(QEvent::KeyPress, Qt::Key_Left, Qt::NoModifier);
+		QApplication::sendEvent(Seek, &Right);
+		if (!Stamp || !Stamp->text().contains("0.017 s") || !Loop || !Loop->isChecked() || !Playback)
+		{
+			return 201;
+		}
+		QApplication::sendEvent(Seek, &Left);
+		if (!Stamp->text().contains("0.000 s"))
+		{
+			return 202;
+		}
+		Loop->setChecked(false);
+		Seek->setValue(Seek->maximum());
+		Playback->trigger();
+		QEventLoop Wait;
+		QTimer::singleShot(150, &Wait, &QEventLoop::quit);
+		Wait.exec();
+		if (!Stamp->text().contains("599.983 s") || Playback->text() != "再生")
+		{
+			return 203;
+		}
+		Loop->setChecked(true);
 		bool bRejectedZero = false;
 		QTimer::singleShot(0, &Window, [&bRejectedZero]()
 		{
