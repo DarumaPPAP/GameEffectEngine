@@ -4,6 +4,8 @@
 #include <functional>
 #include <QAction>
 #include <QComboBox>
+#include <QStyle>
+#include <QStyleOptionComboBox>
 #include <QItemSelectionModel>
 #include <QKeyEvent>
 #include <QPainter>
@@ -1289,6 +1291,20 @@ namespace GEE::Editor
 		    !Capture(Directory + "/English.png"))
 		{
 			return 13;
+		}
+		QComboBox* AssetKind = Window.findChild<QComboBox*>("AssetKind");
+		if (!AssetKind || AssetKind->currentText() != "All assets")
+		{
+			return 230;
+		}
+		QStyleOptionComboBox Options;
+		Options.initFrom(AssetKind);
+		Options.frame = AssetKind->hasFrame();
+		const QRect Field = AssetKind->style()->subControlRect(
+		    QStyle::CC_ComboBox, &Options, QStyle::SC_ComboBoxEditField, AssetKind);
+		if (Field.width() < AssetKind->fontMetrics().horizontalAdvance(AssetKind->currentText()))
+		{
+			return 231;
 		}
 		Compare->click();
 		if (Compare->text() != "Show proposal" || !Accept->isEnabled())

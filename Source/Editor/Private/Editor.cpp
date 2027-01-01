@@ -740,6 +740,7 @@ namespace GEE::Editor
 				QHBoxLayout* Filters = new QHBoxLayout;
 				AssetSearch->setObjectName("AssetSearch");
 				AssetKind->setObjectName("AssetKind");
+				AssetKind->setSizeAdjustPolicy(QComboBox::AdjustToContents);
 				AssetKind->addItems({Strings.Text("AllAssets"), Strings.Text("Image"), Strings.Text("Mesh")});
 				Filters->addWidget(BindText(AssetSearch, "AssetSearch", "placeholderText"), 1);
 				Filters->addWidget(AssetKind);
