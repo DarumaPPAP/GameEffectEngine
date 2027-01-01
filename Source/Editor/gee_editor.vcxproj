@@ -64,6 +64,7 @@
     <ClInclude Include="Private\TimeRuler.h" />
     <ClCompile Include="Private\Composition.cpp" />
     <ClCompile Include="Private\MeshGeometry.cpp" />
+    <ClInclude Include="Private\AssetChecks.h" />
     <ClInclude Include="Private\Composition.h" />
     <ClInclude Include="Private\MeshGeometry.h" />
     <ClCompile Include="..\..\Tests\Editor\Smoke.cpp" Condition="'$(GeeSmoke)'=='true'" />

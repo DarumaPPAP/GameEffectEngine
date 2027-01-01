@@ -1,3 +1,4 @@
+#include "AssetChecks.h"
 #include "Composition.h"
 #include "McpConnection.h"
 #include "LocalModel.h"
@@ -989,7 +990,7 @@ namespace GEE::Editor
 					connect(Box, &QComboBox::activated, this, [this, Box](int Index)
 					{
 						const std::string Id = Box->itemData(Index).toString().toStdString();
-						if (!Id.empty() && !Canvas->HasAsset({Id}))
+						if (!Id.empty() && !CanUseAsset(*Session, *Canvas, {Id}))
 						{
 							Status("InvalidAssets");
 							Inspect();
@@ -1713,7 +1714,7 @@ namespace GEE::Editor
 							{
 								(Set->Property == "surface.sheet.columns" ? Grid.Columns : Grid.Rows) = std::get<std::uint32_t>(Set->Value);
 							}
-							if (!Canvas->CanDivide(Id, Grid))
+							if (!CanUseAsset(*Session, *Canvas, Id, &Grid))
 							{
 								Status("InvalidSheet");
 								Inspect();

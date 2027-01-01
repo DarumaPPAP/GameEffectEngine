@@ -201,6 +201,13 @@ namespace GEE::Editor
 			{
 				return 197;
 			}
+			// 表示中の幅6pxだけが3列に分割できる逆方向も、手動と提案の両方で拒否する。
+			QDoubleSpinBox* Columns = Window.findChild<QDoubleSpinBox*>("surface.sheet.columns");
+			Columns->setValue(3);
+			if (Columns->value() != 1 || Submit(Begin(), Grid).value("code") != "invalidValue" || Accept->isEnabled())
+			{
+				return 202;
+			}
 			Reload->click();
 			Grid["value"] = 2;
 			if (Submit(Begin(), Grid).value("status") != "pending")

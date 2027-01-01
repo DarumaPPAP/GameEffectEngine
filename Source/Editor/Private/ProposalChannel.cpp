@@ -1,12 +1,11 @@
 #include "ProposalChannel.h"
+#include "AssetChecks.h"
 #include "Composition.h"
 #include "McpConnection.h"
 #include <QCryptographicHash>
 #include <QDateTime>
 #include <QFile>
 #include <QFileInfo>
-#include <QImage>
-#include <QImageReader>
 #include <QJsonDocument>
 #include <QRegularExpression>
 #include <algorithm>
@@ -404,21 +403,10 @@ namespace GEE::Editor
 		for (const FFieldChange& Field : Candidate.Fields)
 		{
 			const std::string* AssetId = std::get_if<std::string>(&Field.After.Value);
-			if (Field.After.Unit != "assetId" || !AssetId)
+			if (Field.After.Unit == "assetId" && AssetId && !CanUseAsset(Session, Canvas, {*AssetId}))
 			{
-				continue;
-			}
-			const auto Asset = std::ranges::find(Session.Document().Assets, FAssetId{*AssetId}, &FEffectAsset::AssetId);
-			if (Asset->Kind == EAssetKind::Image)
-			{
-				const QString Path = QString::fromStdWString((Session.FilePath().parent_path() / Asset->RelativePath).wstring());
-				QImageReader Reader(Path, "png");
-				Reader.setAutoDetectImageFormat(false);
-				if (Reader.read().isNull())
-				{
-					Discard();
-					return Reject("missingAsset", "Unable to read the assigned image");
-				}
+				Discard();
+				return Reject("missingAsset", "Unable to read the assigned asset");
 			}
 		}
 		// 複数項目を同時に変える提案は、確定前の最終的な組み合わせで分割数を確認する。
@@ -450,7 +438,7 @@ namespace GEE::Editor
 				{
 					continue;
 				}
-				if (!Canvas.CanDivide(*Surface.ImageId, *Surface.Sheet))
+				if (!CanUseAsset(Session, Canvas, *Surface.ImageId, &*Surface.Sheet))
 				{
 					Discard();
 					return Reject("invalidValue", "Sheet grid must divide the image evenly");
