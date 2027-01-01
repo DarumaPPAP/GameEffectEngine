@@ -12,6 +12,11 @@
 #include <QDialog>
 #include <QDialogButtonBox>
 #include <QImageReader>
+#include <QDragEnterEvent>
+#include <QDropEvent>
+#include <QListWidget>
+#include <QMimeData>
+#include <QByteArray>
 #include <QUuid>
 #include <QWheelEvent>
 #include <vector>
@@ -107,6 +112,79 @@ namespace GEE::Editor
 
 	namespace
 	{
+		const QString AssetFormat = QStringLiteral("application/x-gameeffectengine-asset");
+
+		// 同名の素材を区別し、ドラッグにパスや素材本体を含めない。
+		class FAssetList final : public QListWidget
+		{
+		public:
+			// 作品間で同じ素材IDが使われるため、読込ごとに固定長の識別子を付ける。
+			QByteArray DragPrefix;
+
+		protected:
+			QStringList mimeTypes() const override
+			{
+				return {AssetFormat};
+			}
+
+			QMimeData* mimeData(const QList<QListWidgetItem*>& Items) const override
+			{
+				if (Items.size() != 1)
+				{
+					return nullptr;
+				}
+				QMimeData* Data = new QMimeData;
+				Data->setData(AssetFormat, DragPrefix + Items.front()->data(Qt::UserRole).toByteArray());
+				return Data;
+			}
+		};
+
+		class FAssetSlot final : public QComboBox
+		{
+		public:
+			explicit FAssetSlot(const FAssetList& InSource) : Source(InSource)
+			{
+			}
+
+		protected:
+			void dragEnterEvent(QDragEnterEvent* Event) override
+			{
+				if (DropIndex(Event) >= 0)
+				{
+					Event->acceptProposedAction();
+				}
+			}
+
+			void dropEvent(QDropEvent* Event) override
+			{
+				const int Index = DropIndex(Event);
+				if (Index >= 0)
+				{
+					// 選択操作と同じ検査・確定経路で、割当できた場合だけ受け付ける。
+					const QString Id = itemData(Index).toString();
+					activated(Index);
+					if (currentData().toString() == Id)
+					{
+						Event->acceptProposedAction();
+					}
+				}
+			}
+
+		private:
+			const FAssetList& Source;
+
+			int DropIndex(const QDropEvent* Event) const
+			{
+				const QByteArray Payload = Event->mimeData()->data(AssetFormat);
+				if (!Payload.startsWith(Source.DragPrefix))
+				{
+					return -1;
+				}
+				const QString Id = QString::fromUtf8(Payload.sliced(Source.DragPrefix.size()));
+				return isEnabled() && isVisible() && !Id.isEmpty() ? findData(Id) : -1;
+			}
+		};
+
 		QIcon PresetIcon(const FEffectLayer& Layer)
 		{
 			QPixmap Image(56, 56);
@@ -651,6 +729,9 @@ namespace GEE::Editor
 					UpdateLabels();
 					Inspect();
 				}
+				AssetKind->setItemText(0, Strings.Text("AllAssets"));
+				AssetKind->setItemText(1, Strings.Text("Image"));
+				AssetKind->setItemText(2, Strings.Text("Mesh"));
 				FilterPresets();
 				Canvas->SetErrorText(Strings.Text("PreviewError"));
 				if (!StatusKey.isEmpty() && !statusBar()->currentMessage().isEmpty())
@@ -699,7 +780,21 @@ namespace GEE::Editor
 				Project->addLayout(Files);
 				connect(Load, &QPushButton::clicked, this, &FEditor::Open);
 				connect(Write, &QPushButton::clicked, this, [this]() { Save(false); });
-				Project->addStretch();
+				QHBoxLayout* Filters = new QHBoxLayout;
+				AssetSearch->setObjectName("AssetSearch");
+				AssetKind->setObjectName("AssetKind");
+				AssetKind->setSizeAdjustPolicy(QComboBox::AdjustToContents);
+				AssetKind->addItems({Strings.Text("AllAssets"), Strings.Text("Image"), Strings.Text("Mesh")});
+				Filters->addWidget(BindText(AssetSearch, "AssetSearch", "placeholderText"), 1);
+				Filters->addWidget(AssetKind);
+				Project->addLayout(Filters);
+				Assets->setObjectName("Assets");
+				Assets->setDragDropMode(QAbstractItemView::DragOnly);
+				Assets->setSupportedDragActions(Qt::CopyAction);
+				Assets->setMinimumHeight(Assets->fontMetrics().height() * 3);
+				Project->addWidget(BindText(Assets, "AssetDropHint", "toolTip"), 1);
+				connect(AssetSearch, &QLineEdit::textChanged, this, &FEditor::FilterAssets);
+				connect(AssetKind, &QComboBox::currentIndexChanged, this, &FEditor::FilterAssets);
 				QVBoxLayout* Library = new QVBoxLayout(Panel("Library", Qt::LeftDockWidgetArea, 220));
 				Search->setObjectName("PresetSearch");
 				Library->addWidget(BindText(Search, "Search", "placeholderText"));
@@ -772,6 +867,35 @@ namespace GEE::Editor
 				});
 				List->addStretch();
 				Library->addWidget(BindText(new QLabel, "PresetHint"));
+			}
+
+			void FilterAssets()
+			{
+				const int Kind = AssetKind->currentIndex();
+				for (int Index = 0; Index < Assets->count(); ++Index)
+				{
+					QListWidgetItem* Item = Assets->item(Index);
+					Item->setHidden((Kind && Item->data(Qt::UserRole + 1).toInt() != Kind) ||
+					    !Item->text().contains(AssetSearch->text(), Qt::CaseInsensitive));
+				}
+			}
+
+			void RefreshAssets()
+			{
+				// 取込・Undo・Redo は末尾に追加・削除する。作品の切替時は LoadAssets で一覧を消す。
+				if (static_cast<std::size_t>(Assets->count()) == Document().Assets.size())
+				{
+					return;
+				}
+				Assets->clear();
+				for (const FEffectAsset& Asset : Document().Assets)
+				{
+					QListWidgetItem* Item = new QListWidgetItem(QString::fromStdString(Asset.Name), Assets);
+					Item->setData(Qt::UserRole, QString::fromStdString(Asset.AssetId.Value));
+					Item->setData(Qt::UserRole + 1, Asset.Kind == EAssetKind::Image ? 1 : 2);
+					Item->setToolTip(QString::fromStdString(Asset.Name + "\n" + Asset.RelativePath).toHtmlEscaped());
+				}
+				FilterAssets();
 			}
 
 			void FilterPresets()
@@ -1035,6 +1159,7 @@ namespace GEE::Editor
 				const auto AssetRow = [&](QComboBox* Box, const char* Name, const char* Key)
 				{
 					Box->setObjectName(Name);
+					Box->setAcceptDrops(true);
 					Box->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
 					Form->addRow(BindText(new QLabel, Key), Box);
 					connect(Box, &QComboBox::activated, this, [this, Box](int Index)
@@ -1345,6 +1470,8 @@ namespace GEE::Editor
 
 			void LoadAssets()
 			{
+				Assets->DragPrefix = QUuid::createUuid().toRfc4122();
+				Assets->clear();
 				Canvas->ClearAssets();
 				const std::expected<std::vector<FMissingAsset>, FDocumentError> Missing = Session->InspectAssets();
 				if (!Missing)
@@ -1863,6 +1990,7 @@ namespace GEE::Editor
 
 			void Refresh()
 			{
+				RefreshAssets();
 				const QSignalBlocker Block(Rows);
 				const FEffectDocument& Doc = Document();
 				const QString Label = QString::fromStdString(Doc.Name);
@@ -2676,10 +2804,11 @@ namespace GEE::Editor
 			QPushButton* Curve = new QPushButton;
 			QComboBox* Blend = new QComboBox;
 			QComboBox* Facing = new QComboBox;
-			QComboBox* Image = new QComboBox;
-			QComboBox* Mask = new QComboBox;
-			QComboBox* Noise = new QComboBox;
-			QComboBox* Mesh = new QComboBox;
+			FAssetList* Assets = new FAssetList;
+			QComboBox* Image = new FAssetSlot(*Assets);
+			QComboBox* Mask = new FAssetSlot(*Assets);
+			QComboBox* Noise = new FAssetSlot(*Assets);
+			QComboBox* Mesh = new FAssetSlot(*Assets);
 			QCheckBox* Sheet = new QCheckBox;
 			QCheckBox* LoopSheet = new QCheckBox;
 			QPushButton* ImportMask = new QPushButton;
@@ -2700,6 +2829,8 @@ namespace GEE::Editor
 			std::uint32_t OriginalCount = 0;
 			QString StatusKey;
 			QLabel* Metadata = new QLabel;
+			QLineEdit* AssetSearch = new QLineEdit;
+			QComboBox* AssetKind = new QComboBox;
 			QLineEdit* Search = new QLineEdit;
 			QList<QPushButton*> PresetButtons;
 			QPushButton* Compare = new QPushButton;

@@ -6,12 +6,20 @@
 #include <cmath>
 #include <QAction>
 #include <QComboBox>
+#include <QStyle>
+#include <QStyleOptionComboBox>
 #include <QItemSelectionModel>
 #include <QKeyEvent>
 #include <QPainter>
 #include <QDockWidget>
 #include <QImage>
 #include <QMouseEvent>
+#include <QDragEnterEvent>
+#include <QDropEvent>
+#include <QListWidget>
+#include <QMimeData>
+#include <QByteArray>
+#include <memory>
 #include <QRadioButton>
 #include <QDialog>
 #include <QDir>
@@ -327,6 +335,75 @@ namespace GEE::Editor
 			{
 				return 178;
 			}
+			// 作品を開き直した一覧から表示名と種類で絞り、実際のドラッグデータを割当欄に渡す。
+			QListWidget* Assets = Window.findChild<QListWidget*>("Assets");
+			QLineEdit* SearchAssets = Window.findChild<QLineEdit*>("AssetSearch");
+			QComboBox* Kind = Window.findChild<QComboBox*>("AssetKind");
+			if (!Assets || Assets->count() != 3 || !SearchAssets || !Kind)
+			{
+				return 211;
+			}
+			SearchAssets->setText("oIs");
+			if (!Assets->item(0)->isHidden() || Assets->item(1)->isHidden() || !Assets->item(2)->isHidden())
+			{
+				return 212;
+			}
+			Kind->setCurrentIndex(2);
+			if (!Assets->item(1)->isHidden())
+			{
+				return 213;
+			}
+			SearchAssets->clear();
+			if (Assets->item(2)->isHidden() || !Assets->item(0)->isHidden())
+			{
+				return 214;
+			}
+			Kind->setCurrentIndex(0);
+			const auto DropMask = [Assets, Mask](int Row, bool bOtherProject = false)
+			{
+				const std::unique_ptr<QMimeData> Data(Assets->model()->mimeData({Assets->model()->index(Row, 0)}));
+				if (!Data)
+				{
+					return false;
+				}
+				if (bOtherProject)
+				{
+					// IDと種類が同じでも、別の作品で作成したドラッグなら受け付けない。
+					const QString Format = Data->formats().front();
+					const QByteArray Id = Assets->item(Row)->data(Qt::UserRole).toByteArray();
+					const QByteArray Payload = Data->data(Format);
+					Data->setData(Format, QByteArray(Payload.size() - Id.size(), 'x') + Id);
+				}
+				const QPoint Center = Mask->rect().center();
+				QDragEnterEvent Enter(Center, Qt::CopyAction, Data.get(), Qt::LeftButton, Qt::NoModifier);
+				QApplication::sendEvent(Mask, &Enter);
+				if (!Enter.isAccepted())
+				{
+					return false;
+				}
+				QDropEvent Drop(Center, Qt::CopyAction, Data.get(), Qt::LeftButton, Qt::NoModifier);
+				QApplication::sendEvent(Mask, &Drop);
+				return Drop.isAccepted();
+			};
+			if (DropMask(2) || DropMask(1, true) || Mask->currentIndex() != 0)
+			{
+				return 215;
+			}
+			Lock->click();
+			if (DropMask(1) || Mask->currentIndex() != 0)
+			{
+				return 216;
+			}
+			Lock->click();
+			if (!DropMask(1) || Mask->currentData().toString() != "noise")
+			{
+				return 217;
+			}
+			Undo->trigger();
+			if (Mask->currentIndex() != 0 || Read() != Barrier)
+			{
+				return 218;
+			}
 			Scroll->setValue(0);
 			if (Read() == Barrier)
 			{
@@ -392,7 +469,7 @@ namespace GEE::Editor
 			Choose(MeshFile);
 			Import->click();
 			const QImage WithImport = Read();
-			if (Rows->rowCount() != 3 || WithImport.isNull() || WithImport == Barrier)
+			if (Rows->rowCount() != 3 || Assets->count() != 4 || WithImport.isNull() || WithImport == Barrier)
 			{
 				return 186;
 			}
@@ -427,7 +504,7 @@ namespace GEE::Editor
 				return 194;
 			}
 			Undo->trigger();
-			return Rows->rowCount() == 2 && Read() == Barrier ? 0 : 187;
+			return Rows->rowCount() == 2 && Assets->count() == 3 && Read() == Barrier ? 0 : 187;
 		}
 		if (QApplication::arguments().contains("--gpu"))
 		{
@@ -499,8 +576,6 @@ namespace GEE::Editor
 				return 49;
 			}
 			Perspective->click();
-			// 最小化からの復帰サイズはデスクトップの作業領域にも依存する。
-			Window.resize(Window.width() == 1100 ? 1440 : 1100, 740);
 			Dock->setFloating(true);
 			Dock->hide();
 			QApplication::processEvents();
@@ -508,12 +583,17 @@ namespace GEE::Editor
 			Dock->show();
 			QApplication::sync();
 			QApplication::processEvents();
+			// Dock再配置後の実寸から広げ、最小寸法や復帰時の作業領域に依存しないようにする。
+			const QSize ReattachedSize = View->size();
+			Window.resize(Window.size() + QSize(160, 96));
+			QApplication::sync();
+			QApplication::processEvents();
 			const QImage Resized = Read();
 			if (Resized.isNull())
 			{
 				return 110 + View->property("RenderStatus").toInt();
 			}
-			if (Resized.size() == Before.size())
+			if (Resized.size() == Before.size() || View->size() == ReattachedSize)
 			{
 				return 50;
 			}
@@ -1463,6 +1543,20 @@ namespace GEE::Editor
 		    !Capture(Directory + "/English.png"))
 		{
 			return 13;
+		}
+		QComboBox* AssetKind = Window.findChild<QComboBox*>("AssetKind");
+		if (!AssetKind || AssetKind->currentText() != "All assets")
+		{
+			return 230;
+		}
+		QStyleOptionComboBox Options;
+		Options.initFrom(AssetKind);
+		Options.frame = AssetKind->hasFrame();
+		const QRect Field = AssetKind->style()->subControlRect(
+		    QStyle::CC_ComboBox, &Options, QStyle::SC_ComboBoxEditField, AssetKind);
+		if (Field.width() < AssetKind->fontMetrics().horizontalAdvance(AssetKind->currentText()))
+		{
+			return 231;
 		}
 		Compare->click();
 		if (Compare->text() != "Show proposal" || !Accept->isEnabled())
