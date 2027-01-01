@@ -747,7 +747,7 @@ namespace GEE::Editor
 					else
 					{
 						Shape[0] = -1;
-						FVector V = WorldVector(E, E.Birth.Velocity);
+						FVector V = E.TravelDirection;
 						if (bPerspective)
 						{
 							V = Camera.Rotate(V);
