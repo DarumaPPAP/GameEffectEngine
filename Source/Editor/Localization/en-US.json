@@ -93,6 +93,7 @@
   "Access": "Cannot access the file.",
   "Invalid": "Invalid document or file format.",
   "Version": "Unsupported document version.",
+  "SaveAsAssetMismatch": "The asset could not be verified. Check that the original folder and the Save As destination contain identical copies of this asset.",
   "Asset": "Check the asset path.",
   "Conflict": "The destination changed. Save to a new file.",
   "Verify": "Could not verify the saved data.",

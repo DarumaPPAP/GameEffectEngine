@@ -360,12 +360,16 @@ namespace GEE::Tests
 			Session.ImportImage(Image, Source / "input.png").value();
 			const FEffectDocument Imported = Session.Document();
 			std::ofstream(Destination / Image.RelativePath) << "abd";
-			Check(!Session.Save(Alternate) && !std::filesystem::exists(Alternate) && Session.FilePath() == Original &&
-			          Session.IsDirty() && Session.Document() == Imported, "Edit.SaveAsRejectsDifferentAsset");
+			const std::expected<void, FDocumentError> Different = Session.Save(Alternate);
+			Check(!Different && Different.error().Code == EDocumentError::SaveAsAssetMismatch &&
+			          Different.error().Location == Image.RelativePath && !std::filesystem::exists(Alternate) &&
+			          Session.FilePath() == Original && Session.IsDirty() && Session.Document() == Imported, "Edit.SaveAsRejectsDifferentAsset");
 			Session.Undo().value();
 			std::filesystem::remove(Destination / Image.RelativePath);
-			Check(!Session.Save(Alternate) && Session.FilePath() == Original && !Session.IsDirty() &&
-			          Session.Document() == Hit, "Edit.SaveAsPreservesPendingImport");
+			const std::expected<void, FDocumentError> Missing = Session.Save(Alternate);
+			Check(!Missing && Missing.error().Code == EDocumentError::SaveAsAssetMismatch &&
+			          Missing.error().Location == Image.RelativePath && Session.FilePath() == Original &&
+			          !Session.IsDirty() && Session.Document() == Hit, "Edit.SaveAsPreservesPendingImport");
 			std::filesystem::copy_file(Source / Image.RelativePath, Destination / Image.RelativePath);
 			Check(Session.Save(Alternate) && Session.Redo() && Session.Document() == Imported && Session.Save() &&
 			          LoadDocument(Alternate).value().Document == Imported, "Edit.SaveAsRedoRoundTrip");

@@ -22,7 +22,8 @@ namespace GEE::Persistence
 		Replacement,
 		ConflictAfterReplacement,
 		BackupCleanup,
-		OriginalMovedToBackup
+		OriginalMovedToBackup,
+		SaveAsAssetMismatch
 	};
 
 	/** 作品内の位置またはファイル操作と失敗理由。 */

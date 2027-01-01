@@ -481,7 +481,7 @@ namespace GEE::Application
 			{
 				if (!Matches(Asset))
 				{
-					return std::unexpected(Persistence::FDocumentError{Persistence::EDocumentError::UnsafeAsset,
+					return std::unexpected(Persistence::FDocumentError{Persistence::EDocumentError::SaveAsAssetMismatch,
 					    Asset.RelativePath, "別名保存先に元と同じ素材が必要です"});
 				}
 			}
@@ -490,7 +490,7 @@ namespace GEE::Application
 				const std::optional<FEffectAsset>& Asset = History[Index].ImportedAsset;
 				if (Asset && !Matches(*Asset))
 				{
-					return std::unexpected(Persistence::FDocumentError{Persistence::EDocumentError::UnsafeAsset,
+					return std::unexpected(Persistence::FDocumentError{Persistence::EDocumentError::SaveAsAssetMismatch,
 					    Asset->RelativePath, "別名保存先にやり直し用の素材が必要です"});
 				}
 			}
