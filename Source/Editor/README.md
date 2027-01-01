@@ -38,6 +38,22 @@ Ctrl または Shift で複数の層を選び、複製、削除、RGB・不透�
 
 編集辞書での変更には `emit.rate`（perSecond）、`emit.direction`（direction）、`emit.space`（space）、`shape.uv`（uv）、`shape.fade`（ratio）、`surface.uvSpeed.x/y`（1/s）を使う。帯の `shape.source` には種類に応じて `trim.start/end`（ratio）、`start/end/target`（layerId）、`jitter`（m）、`limit`（limit）、`amount`（s または m）がある。残存の基準を変えたら新しい単位を取得してから残存量を設定する。発生方式の切替と経路の点列編集は手動操作。
 
+## M7 の制作手順
+
+配布 ZIP 内の Examples には編集できる作品がある。作品ごとにフォルダをコピーし、Ctrl+O で中の JSON を開く。ソースからは `python Source/Editor/Examples/CreateExamples.py <出力先>` で新しい作例フォルダを生成できる。Python は Editor の起動には不要。
+
+| 作例 | 操作と確認 |
+| --- | --- |
+| 07 炎・煙・爆発 | `Explosion/Explosion.gee.json` を開き、0.42 秒で炎を 8 から 4 コマ/秒にする。煙は 5 コマ/秒のまま。火花の個数と煙の不透明度を個別に変え、保存して開き直す |
+| 08 バリア・破片 | `Barrier/Barrier.gee.json` を開き、0.59 秒で視点を回す。球面の模様は UV 速度、溶解は閾値のカーブと縁幅・縁色で調整する。破片は放出初速と Y 加速度を変えて比較する |
+
+- **画像シート**　PNG の割当後に有効にする。元画像を等分する列・行を指定し、左上を 0 として横方向に数えた開始コマとコマ数を指定する。反復を外すと最終コマで止まる。画像を外す前にシートを解除する。
+- **表面**　画像、マスク、溶解ノイズの各欄で、登録済み PNG の共有・変更または個別取込ができる。マスクとノイズは赤成分をそのまま使う。閾値 1 で全消去、縁幅 0 で縁なし。閾値にキーがある場合はキーを消してからノイズを外す。
+- **立体**　球、円柱、円錐は単位直径・高さ 1 m。外部素材は「OBJ を新しい層に取り込む」で追加する。単一形状、位置と UV を持つ三角形面、外側から反時計回り、1 単位 1 m で書き出す。法線は読み飛ばし、外部材質は使用しない。四角形や材質参照を含むファイルは受け付けない。放出する場合は「一括」か「連続」に切り替える。
+- **復旧**　作品と assets をフォルダごと移動する。欠損・形式不正なら警告に出た相対パスに元の素材を戻し、ライブラリの「素材を再読み込み」を押す。参照が切れた層だけ描画を停止し、参照 ID は残す。画像分割が合わない場合は列・行も確認する。
+
+シートの有効化、溶解の有効化と解除、外部ファイルの取込は手動操作。既存の設定は項目辞書で編集できる。シートは `surface.sheet.columns/rows/start/count`（count）、`fps`（fps）、`loop`（bool）、UV 回転は `surface.uvSpin`（deg/s）。溶解は `surface.dissolve.threshold`、`edge`、`edgeColor.r/g/b`（ratio）。`surface.image`、`surface.mask`、`surface.dissolve.noise`、`shape.asset` は登録済みの素材 ID を指定する。
+
 ## M5 の AI 提案
 
 ### ローカル AI
@@ -74,8 +90,8 @@ Ctrl または Shift で複数の層を選び、複製、削除、RGB・不透�
 
 [描画 CI](../../.github/workflows/rendering.yml) の GameEffectEngine-Windows-x64 を全展開し、GameEffectEngine.exe を起動する。「環境設定 → プレビューAPI（次回起動時）」で D3D11、D3D12、Vulkan から選ぶ。初回・旧 CPU 設定は D3D12。選択済みの3 API は維持する。失敗時の自動切替は行わない。再起動し、作品を開くとプレビュー下部に使用中の API が表示される。カーソルを合わせるとアダプター名を確認できる。作成失敗時は同じ場所に理由を表示する。作品を閉じずに別の API を設定できる。設定は端末に保存し、作品・履歴には追加しない。
 
-- M1 の時刻評価から平面、火花、円、リング、扇形、直線、折れ線と M6 の帯を描く。投影と層内の並べ替えは CPU、インスタンス描画と線形合成・提示は選択 API。グリッドと軸は背景の変更時に Qt で描き直す。
-- [一括発生の Compute・間接描画](../../validation/rendering/README.md) は固定入力用の単体試験。Editor の一般作品をこの入力へ変換しない。物理 GPU の採用判定、メッシュ、画像シート、マスクは対象外。
+- M1 の時刻評価から平面、火花、円、リング、扇形、直線、折れ線、帯、立体と静的メッシュを描く。投影用の変換と層内の並べ替えは CPU、インスタンス描画と線形合成・提示は選択 API。グリッドと軸は背景の変更時に Qt で描き直す。
+- [一括発生の Compute・間接描画](../../validation/rendering/README.md) は固定入力用の単体試験。Editor の一般作品をこの入力へ変換しない。物理 GPU の性能判定は別に実施する。
 - 実機の確認はサンプルを開き、0.47秒の発生数を変更し、Undo で元の表示になることを試す。2D/3D、グリッド、ウィンドウサイズ、最小化と復帰、異なる DPI のモニターへの移動、ドックの付け替え後に表示と時刻・選択・履歴を確認する。
 - [描画単体のビルド手順](../../validation/rendering/README.md#ソースからの再現)で外部 DLL のコピーまで行う。DiligentRoot は [DiligentCore 1c36f1a](https://github.com/DiligentGraphics/DiligentCore/tree/1c36f1a32231c13ca4020b4caff2d7188c5813bc) のルート。対応する3つの Release DLL を build/engines に用意する。検証 ZIP の Notices に依存ライブラリの告知を含める。
 

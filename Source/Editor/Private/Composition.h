@@ -4,6 +4,8 @@
 #include <QPointF>
 #include <optional>
 #include "MeshGeometry.h"
+#include "PreviewRenderer.h"
+#include <array>
 #include <QImage>
 #include <vector>
 #include <unordered_map>
@@ -64,6 +66,7 @@ namespace GEE::Editor
 		std::unordered_map<std::string, std::size_t> ImageIndices;
 		std::vector<QImage> Images;
 		std::unordered_map<std::string, std::size_t> MeshIndices;
+		std::array<std::size_t, 3> SolidIndices{};
 		std::vector<FMeshVertices> Meshes;
 		std::size_t UploadedMeshes = 0;
 		std::size_t Uploaded = 0;

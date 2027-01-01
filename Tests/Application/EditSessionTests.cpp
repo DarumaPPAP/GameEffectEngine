@@ -385,10 +385,10 @@ namespace GEE::Tests
 			const FSpriteSheet Sheet{4, 2, 1, 7, 8, true};
 			const FDissolveSettings Dissolve{{"a"}, .25, .1, {1, .5, 0}};
 			const std::array<FCommand, 1> Enable{FSurfaceOptions{Sparks, Sheet, Dissolve}};
-			Session.SetLock({Sparks, "surface.dissolve.threshold"}, true).value();
-			Check(!Session.Edit(Enable), "Edit.DissolveLock");
-			Session.SetLock({Sparks, "surface.dissolve.threshold"}, false).value();
 			Session.Edit(Enable).value();
+			Session.SetLock({Sparks, "surface.dissolve.threshold"}, true).value();
+			Check(!Session.Undo() && Session.Document().Layers[0].Surface.Dissolve == Dissolve, "Edit.DissolveLock");
+			Session.SetLock({Sparks, "surface.dissolve.threshold"}, false).value();
 			const std::array<FCommand, 1> Overflow{FSet{Sparks, "surface.sheet.count", "count", 8u}};
 			Check(!Session.Edit(Overflow) && Session.Document().Layers[0].Surface.Sheet == Sheet, "Edit.SheetOverflow");
 			const std::array<FCommand, 3> PropertiesEdit{

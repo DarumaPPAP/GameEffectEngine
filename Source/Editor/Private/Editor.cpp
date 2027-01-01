@@ -1232,8 +1232,7 @@ namespace GEE::Editor
 				const std::string Id = "image-" + QUuid::createUuid().toString(QUuid::WithoutBraces).toStdString();
 				const FEffectAsset Asset{{Id}, QFileInfo(Path).fileName().toStdString(), EAssetKind::Image, "assets/" + Id + ".png"};
 				const std::optional<FSpriteSheet>& Grid = SelectedLayer().Surface.Sheet;
-				if (Slot == EImageSlot::Image && Grid &&
-				    (std::uint32_t(Source.width()) % Grid->Columns || std::uint32_t(Source.height()) % Grid->Rows))
+				if (Slot == EImageSlot::Image && Grid && !Grid->CanDivide(std::uint32_t(Source.width()), std::uint32_t(Source.height())))
 				{
 					Status("InvalidSheet");
 					return;

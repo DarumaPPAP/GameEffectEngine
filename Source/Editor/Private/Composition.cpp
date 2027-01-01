@@ -213,6 +213,7 @@ namespace GEE::Editor
 	void FComposition::ClearAssets()
 	{
 		Meshes.clear();
+		SolidIndices.fill(0);
 		MeshIndices.clear();
 		UploadedMeshes = 0;
 		Images.clear();
@@ -233,12 +234,12 @@ namespace GEE::Editor
 	bool FComposition::CanDivide(const Core::FAssetId& Id, const Core::FSpriteSheet& Sheet) const
 	{
 		const auto Found = ImageIndices.find(Id.Value);
-		if (Found == ImageIndices.end() || !Sheet.Columns || !Sheet.Rows)
+		if (Found == ImageIndices.end())
 		{
 			return false;
 		}
 		const QImage& Image = Images[Found->second - 1];
-		return std::uint32_t(Image.width()) % Sheet.Columns == 0 && std::uint32_t(Image.height()) % Sheet.Rows == 0;
+		return Sheet.CanDivide(std::uint32_t(Image.width()), std::uint32_t(Image.height()));
 	}
 
 	void FComposition::AddImage(const Core::FAssetId& Id, const QImage& Image)
@@ -253,10 +254,11 @@ namespace GEE::Editor
 		{
 			if (const Core::FSolidShape* Solid = std::get_if<Core::FSolidShape>(&Layer.Shape))
 			{
-				const std::string Key = "/" + std::to_string(int(Solid->Kind));
-				if (!MeshIndices.contains(Key))
+				std::size_t& Index = SolidIndices[static_cast<std::size_t>(Solid->Kind)];
+				if (!Index)
 				{
-					AddMesh({Key}, BuildSolid(Solid->Kind));
+					Meshes.push_back(BuildSolid(Solid->Kind));
+					Index = Meshes.size();
 				}
 			}
 		}
@@ -494,24 +496,23 @@ namespace GEE::Editor
 			const std::size_t ImageIndex = ImageIndexOf(Surface.ImageId);
 			const std::size_t MaskIndex = ImageIndexOf(Surface.MaskId);
 			const std::size_t NoiseIndex = Surface.Dissolve ? ImageIndexOf(Surface.Dissolve->NoiseId) : 0;
-			std::string MeshKey;
+			std::size_t MeshIndex = 0;
 			if (const Core::FSolidShape* Solid = std::get_if<Core::FSolidShape>(&Layer.Shape))
 			{
-				MeshKey = "/" + std::to_string(int(Solid->Kind));
+				MeshIndex = SolidIndices[static_cast<std::size_t>(Solid->Kind)];
 			}
 			else if (const Core::FMeshShape* Mesh = std::get_if<Core::FMeshShape>(&Layer.Shape))
 			{
-				MeshKey = Mesh->AssetId.Value;
+				const auto Found = MeshIndices.find(Mesh->AssetId.Value);
+				MeshIndex = Found == MeshIndices.end() ? Meshes.size() + 1 : Found->second;
 			}
-			const auto FoundMesh = MeshIndices.find(MeshKey);
 			if (ImageIndex > Images.size() || MaskIndex > Images.size() || NoiseIndex > Images.size() ||
-			    (!MeshKey.empty() && FoundMesh == MeshIndices.end()) ||
+			    MeshIndex > Meshes.size() ||
 			    (Surface.Sheet && !CanDivide(*Surface.ImageId, *Surface.Sheet)))
 			{
 				End = Begin;
 				continue;
 			}
-			const std::size_t MeshIndex = MeshKey.empty() ? 0 : FoundMesh->second;
 			for (const std::size_t I : Order)
 			{
 				const FElement& E = Frame[I];

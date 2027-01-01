@@ -5,6 +5,7 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QJsonDocument>
+#include <QImageReader>
 #include <QRegularExpression>
 #include <algorithm>
 #include <cmath>
@@ -391,6 +392,48 @@ namespace GEE::Editor
 				Failure["property"] = Op.value("property");
 			}
 			return Failure;
+		}
+		// 複数項目を同時に変える提案は、確定前の最終的な組み合わせで分割数を確認する。
+		const FChanges& Candidate = *Session.Candidate(false);
+		const bool bCheckSheets = std::ranges::any_of(Candidate.Fields, [](const FFieldChange& Field)
+		{
+			return Field.After.Property == "surface.image" || Field.After.Property.starts_with("surface.sheet.");
+		}) || std::ranges::any_of(Candidate.Layers, [](const FLayerChange& Layer)
+		{
+			return Layer.bAdded && Layer.Layer.Surface.Sheet.has_value();
+		});
+		if (bCheckSheets)
+		{
+			const std::expected<FEffectDocument, FValidationError> Proposed = Session.Preview(false);
+			if (!Proposed)
+			{
+				Discard();
+				return Reject("invalidValue", "Unable to preview sheet changes");
+			}
+			for (const FEffectLayer& Layer : Proposed->Layers)
+			{
+				const FEffectSurface& Surface = Layer.Surface;
+				if (!Surface.Sheet)
+				{
+					continue;
+				}
+				const auto Before = std::ranges::find(Session.Document().Layers, Layer.LayerId, &FEffectLayer::LayerId);
+				if (Before != Session.Document().Layers.end() && Surface.Sheet == Before->Surface.Sheet &&
+				    Surface.ImageId == Before->Surface.ImageId)
+				{
+					continue;
+				}
+				const auto Asset = std::ranges::find(Proposed->Assets, *Surface.ImageId, &FEffectAsset::AssetId);
+				const QString Path = QString::fromStdWString((Session.FilePath().parent_path() / Asset->RelativePath).wstring());
+				QImageReader Reader(Path, "png");
+				Reader.setAutoDetectImageFormat(false);
+				const QSize Size = Reader.size();
+				if (!Size.isValid() || !Surface.Sheet->CanDivide(std::uint32_t(Size.width()), std::uint32_t(Size.height())))
+				{
+					Discard();
+					return Reject("invalidValue", "Sheet grid must divide the image evenly");
+				}
+			}
 		}
 		States[Id] = "pending";
 		Changes = Describe(*Session.Candidate(false));

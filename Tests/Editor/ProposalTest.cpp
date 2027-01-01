@@ -173,6 +173,25 @@ namespace GEE::Editor
 			};
 			QPushButton* Accept = Window.findChild<QPushButton*>("Accept");
 			QPushButton* Discard = Window.findChild<QPushButton*>("Discard");
+			QCheckBox* Sheet = Window.findChild<QCheckBox*>("Sheet");
+			if (!Sheet || !Sheet->isEnabled())
+			{
+				return 188;
+			}
+			Sheet->click();
+			QJsonObject Grid = SetCount(Sparks, 3);
+			Grid["property"] = "surface.sheet.columns";
+			if (Submit(Begin(), Grid).value("code") != "invalidValue" || Accept->isEnabled())
+			{
+				return 189;
+			}
+			Grid["value"] = 2;
+			if (Submit(Begin(), Grid).value("status") != "pending")
+			{
+				return 190;
+			}
+			Discard->click();
+			Window.findChild<QAction*>("Undo")->trigger();
 			const QJsonObject Pending = Begin();
 			Image.setColor(0, qRgb(20, 80, 255));
 			if (!Image.save(Path) || !SetTime(Time) || QFileInfo(Path).size() != Size ||
