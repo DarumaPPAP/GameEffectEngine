@@ -306,6 +306,12 @@ namespace GEE::Editor
 						Value.setValue(Entered);
 					}
 				}
+				else if (!Target && Value.value() == DisplayValue && !Plot.Keys.empty())
+				{
+					// 時刻だけを変更した新規キーは、移動先での評価値を初期値にする。
+					Value.setValue(Simulation::Interpolate(Plot.Keys, T));
+					DisplayValue = Value.value();
+				}
 				Original = Target;
 			}
 		});

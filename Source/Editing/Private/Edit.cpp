@@ -348,6 +348,11 @@ namespace GEE::Editing
 				{
 					return Reject(Index, "変更した層は同時に削除できません");
 				}
+				// 適用時の再検査に加えて、提案の拒否理由に削除操作の位置を残す。
+				if (Private::IsLocked(Scope.Locks, *Target, {}))
+				{
+					return Reject(Index, "ロック中です: " + Target->Value);
+				}
 				Removed.insert(Target->Value);
 				Changes.Layers.push_back({Position, *Layer, false});
 				continue;

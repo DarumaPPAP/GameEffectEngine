@@ -33,10 +33,12 @@ namespace GEE::Tests
 		Check(ValidateDocument(Document).has_value(), "Core.RibbonEnds");
 		Document.Layers[1].Shape =
 		    FRibbonShape{0.1, ERibbonUV::Stretch, 0.2, FRibbonHistory{{"missing"}, EHistoryLimit::Meters, 1}};
-		Check(!ValidateDocument(Document), "Core.MissingHistoryTarget");
+		const std::expected<void, FValidationError> History = ValidateDocument(Document);
+		Check(!History && History.error().ReferencingLayer == Document.Layers[1].LayerId, "Core.MissingHistoryTarget");
 		Document = Hit;
 		Document.Layers[0].ParentLayerId = FLayerId{"missing"};
-		Check(!ValidateDocument(Document), "Core.MissingParent");
+		const std::expected<void, FValidationError> Parent = ValidateDocument(Document);
+		Check(!Parent && Parent.error().ReferencingLayer == Document.Layers[0].LayerId, "Core.MissingParent");
 		Document = Hit;
 		Document.Layers[1].LayerId = Document.Layers[0].LayerId;
 		Check(!ValidateDocument(Document), "Core.DuplicateLayerId");

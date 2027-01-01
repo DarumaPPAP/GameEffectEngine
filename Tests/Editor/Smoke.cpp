@@ -1,21 +1,33 @@
 #include "../../Source/Editor/Private/CurveEditor.h"
+#include "Simulation.h"
 #include "../../Source/Editor/Private/Localization.h"
 #include <QTextStream>
 #include <functional>
+#include <cmath>
 #include <QAction>
 #include <QComboBox>
+#include <QStyle>
+#include <QStyleOptionComboBox>
 #include <QItemSelectionModel>
 #include <QKeyEvent>
 #include <QPainter>
 #include <QDockWidget>
 #include <QImage>
 #include <QMouseEvent>
+#include <QDragEnterEvent>
+#include <QDropEvent>
+#include <QListWidget>
+#include <QMimeData>
+#include <QByteArray>
+#include <memory>
 #include <QRadioButton>
 #include <QDialog>
 #include <QDir>
 #include <QDialogButtonBox>
 #include <QTableWidget>
 #include <QTimer>
+#include <QLabel>
+#include <QEventLoop>
 #include <QFileDialog>
 #include <QFileInfo>
 #include <QTemporaryDir>
@@ -26,6 +38,8 @@
 #include <QMenu>
 #include <QSettings>
 #include <QLineEdit>
+#include <QWheelEvent>
+#include <cmath>
 #include <QInputMethodEvent>
 #include <QApplication>
 #include <QCheckBox>
@@ -33,6 +47,10 @@
 #include <QMainWindow>
 #include <QMessageBox>
 #include "../../Source/Editor/Private/MeshGeometry.h"
+#include "../../Source/Editor/Private/Composition.h"
+#include <QColor>
+#include <utility>
+#include <variant>
 #include <QFontMetrics>
 #include <QPixmap>
 #include <QPushButton>
@@ -40,7 +58,256 @@
 
 namespace GEE::Editor
 {
+	// 寿命比のキーを持つプリセットに作品秒のキーを追加して、両方を含む層を動かす。
+	static bool CheckTimeline(QMainWindow& Window, QTableWidget* Rows, QSlider* Seek, QAction* Undo, QCheckBox* Lock)
+	{
+		QAction* Snap = Window.findChild<QAction*>("Snap");
+		QComboBox* Attribute = Window.findChild<QComboBox*>("Attribute");
+		QPushButton* Curve = Window.findChild<QPushButton*>("Curve");
+		if (!Snap || !Attribute || !Curve)
+		{
+			return false;
+		}
+		const auto Scrub = [Seek](double Ratio)
+		{
+			const QPointF Point(Ratio * (Seek->width() - 1), 12.);
+			QMouseEvent Press(QEvent::MouseButtonPress, Point, Seek->mapToGlobal(Point),
+			                  Qt::LeftButton, Qt::LeftButton, Qt::NoModifier);
+			QMouseEvent Release(QEvent::MouseButtonRelease, Point, Seek->mapToGlobal(Point),
+			                    Qt::LeftButton, Qt::NoButton, Qt::NoModifier);
+			QApplication::sendEvent(Seek, &Press);
+			QApplication::sendEvent(Seek, &Release);
+		};
+		Snap->setChecked(true);
+		Scrub(.1);
+		if (Seek->value() != 1000)
+		{
+			return false;
+		}
+		Attribute->setCurrentIndex(Attribute->findData("transform.position.x"));
+		for (double Seconds : {.25, .75})
+		{
+			QTimer::singleShot(0, &Window, [Seconds]()
+			{
+				QWidget* Dialog = QApplication::activeModalWidget();
+				Dialog->findChild<QDoubleSpinBox*>("KeyTime")->setValue(Seconds);
+				Dialog->findChild<QPushButton*>("ApplyKey")->click();
+			});
+			Curve->click();
+		}
+		Scrub(.1);
+		if (Seek->value() != 500)
+		{
+			return false;
+		}
+		Snap->setChecked(false);
+		const auto Zoom = [Seek](int Delta)
+		{
+			const QPointF Point(.25 * (Seek->width() - 1), 12.);
+			QWheelEvent Event(Point, Seek->mapToGlobal(Point), QPoint(), QPoint(0, Delta), Qt::NoButton,
+			                  Qt::NoModifier, Qt::NoScrollPhase, false);
+			QApplication::sendEvent(Seek, &Event);
+		};
+		Zoom(120);
+		Scrub(.25);
+		if (Seek->value() != 2500)
+		{
+			return false;
+		}
+		Scrub(.5);
+		if (Seek->value() != 3750)
+		{
+			return false;
+		}
+		Zoom(-120);
+		QLabel* Title = Window.findChild<QLabel*>("CompositionTitle");
+		QPushButton* Halve = Window.findChild<QPushButton*>("Halve");
+		QPushButton* Accept = Window.findChild<QPushButton*>("Accept");
+		if (!Title || !Halve || !Accept)
+		{
+			return false;
+		}
+		const auto Drag = [Rows, Title](double From, double To, bool bCancel)
+		{
+			const QRect Cell = Rows->visualRect(Rows->model()->index(0, 1));
+			const auto Send = [Rows, Cell](QEvent::Type Type, double Ratio)
+			{
+				const QPointF Point(Cell.left() + (Cell.width() - 1) * Ratio, Cell.center().y());
+				QMouseEvent Mouse(Type, Point, Rows->viewport()->mapToGlobal(Point),
+				                  Type == QEvent::MouseMove ? Qt::NoButton : Qt::LeftButton,
+				                  Type == QEvent::MouseButtonRelease ? Qt::NoButton : Qt::LeftButton, Qt::NoModifier);
+				QApplication::sendEvent(Rows->viewport(), &Mouse);
+			};
+			Send(QEvent::MouseButtonPress, From);
+			Send(QEvent::MouseMove, To);
+			const QString DuringMove = Title->text();
+			if (bCancel)
+			{
+				QKeyEvent Escape(QEvent::KeyPress, Qt::Key_Escape, Qt::NoModifier);
+				QApplication::sendEvent(Rows, &Escape);
+			}
+			else
+			{
+				Send(QEvent::MouseButtonRelease, To);
+			}
+			return DuringMove;
+		};
+		const auto Matches = [Rows](double Start, double End, double First, double Last)
+		{
+			const QTableWidgetItem* Bar = Rows->item(0, 1);
+			if (!Bar)
+			{
+				return false;
+			}
+			const QVariantList Keys = Bar->data(Qt::UserRole + 3).toList();
+			return Keys.size() == 2 && std::abs(Keys.front().toDouble() - First) < 1e-8 &&
+			       std::abs(Keys.back().toDouble() - Last) < 1e-8 &&
+			       std::abs(Bar->data(Qt::UserRole).toDouble() - Start) < 1e-8 &&
+			       std::abs(Bar->data(Qt::UserRole + 1).toDouble() - End) < 1e-8;
+		};
+		Drag(.1, .2, true);
+		Drag(.1, .05, false);
+		Lock->click();
+		Drag(.1, .2, false);
+		Lock->click();
+		if (!Matches(0., .2, .05, .15))
+		{
+			return false;
+		}
+		const QString OriginalTitle = Title->text();
+		Halve->click();
+		const QString CandidateTitle = Title->text();
+		if (CandidateTitle == OriginalTitle || Drag(.1, .2, true) != OriginalTitle ||
+		    Title->text() != CandidateTitle || !Accept->isEnabled())
+		{
+			return false;
+		}
+		Drag(.1, .2, false);
+		if (Accept->isEnabled() || Title->text() != OriginalTitle || !Matches(.1, .3, .15, .25))
+		{
+			return false;
+		}
+		// 範囲を明確に超える移動は拒否し、0秒への復帰時の演算誤差だけを許容する。
+		Drag(.2, .95, false);
+		if (!Matches(.1, .3, .15, .25))
+		{
+			return false;
+		}
+		Drag(.2, .1 - 1e-15, false);
+		if (!Matches(0., .2, .05, .15))
+		{
+			return false;
+		}
+		Undo->trigger();
+		if (!Matches(.1, .3, .15, .25))
+		{
+			return false;
+		}
+		Drag(.101, .126, false);
+		if (!Matches(.125, .3, .15, .25))
+		{
+			return false;
+		}
+		Undo->trigger();
+		Undo->trigger();
+		if (!Matches(0., .2, .05, .15))
+		{
+			return false;
+		}
+		Undo->trigger();
+		Undo->trigger();
+		Seek->setValue(0);
+		return Rows->item(0, 1)->data(Qt::UserRole + 3).toList().empty();
+	}
+
 	int RunProposalTest(QMainWindow& Window, const QString& Directory, const std::function<QImage()>& Read);
+
+	// 同じ描画先で、層内の深度、画像シートの時刻境界、描画予算を順に照合する。
+	static int CheckPreview(FComposition& Preview, const std::function<QImage()>& Read)
+	{
+		using namespace Core;
+		Preview.SetPerspective(false);
+		Preview.ClearAssets();
+		FEffectDocument Document;
+		Document.DocumentId.Value = "preview";
+		Document.Name = "表示確認";
+		Document.Resolution = {640, 480};
+		Document.DurationSeconds = 2;
+		Document.FramesPerSecond = 60;
+		FEffectLayer& Plane = Document.Layers.emplace_back();
+		Plane.LayerId.Value = "plane";
+		Plane.Name = "平面";
+		Plane.bIsVisible = true;
+		Plane.EndTimeSeconds = 2;
+		Plane.Transform.Scale = {1, 1, 1};
+		Plane.Shape = FPlaneShape{EFacing::Camera, 1};
+		Plane.Emission = FRateEmission{2, FPointRegion{}, {1, 1}, {0, 0}, EDirection::Up, EEmissionSpace::World};
+		Plane.Surface.Opacity = 0.5;
+		Plane.Surface.Emission = 1;
+		Plane.Tracks = {{"transform.position.z", ETimeAxis::Seconds, {{{"a"}, 0, 1}, {{"b"}, 0.5, 0}}},
+		                {"surface.color.r", ETimeAxis::LifeRatio, {{{"a"}, 0, 0}, {{"b"}, 0.5, 1}}},
+		                {"surface.color.b", ETimeAxis::LifeRatio, {{{"a"}, 0, 1}, {{"b"}, 0.5, 0}}}};
+		const auto Render = [&](double Time)
+		{
+			Preview.SetDocument(Document);
+			Preview.Seek(Time);
+			return Read();
+		};
+		const QImage NearRed = Render(0.5);
+		Plane.Tracks.front().Keys.front().Value = 0;
+		const QImage EqualDepth = Render(0.5);
+		if (NearRed.isNull() || EqualDepth.isNull())
+		{
+			return 221;
+		}
+		const QColor Foreground = NearRed.pixelColor(NearRed.rect().center());
+		const QColor Equal = EqualDepth.pixelColor(EqualDepth.rect().center());
+		if (Foreground.red() <= Foreground.blue() || Equal.blue() <= Equal.red())
+		{
+			return 222;
+		}
+
+		Plane.Tracks.clear();
+		Plane.Emission = FSingleEmission{};
+		Plane.Surface.Color = {1, 1, 1};
+		Plane.Surface.ImageId = FAssetId{"cells"};
+		Document.Assets.push_back({{"cells"}, "連番", EAssetKind::Image, "assets/cells.png"});
+		QImage Cells(8, 1, QImage::Format_RGBA8888);
+		Cells.fill(Qt::black);
+		Cells.setPixelColor(5, 0, Qt::white);
+		Preview.AddImage(*Plane.Surface.ImageId, Cells);
+		Plane.Surface.Sheet = FSpriteSheet{8, 1, 0, 8, 50, true};
+		const QImage Previous = Render(0.579999999);
+		const QImage Boundary = Render(0.58);
+		if (Previous.isNull() || Boundary.isNull() || Previous == Boundary || Render(0.580000001) != Boundary)
+		{
+			return 223;
+		}
+		Plane.Surface.Sheet->bLoop = false;
+		if (Render(0.58) != Previous)
+		{
+			return 224;
+		}
+
+		// 平面を先に描いても、複製した線を先に描いても同じ超過表示に戻る。
+		Plane.Surface.Sheet.reset();
+		Plane.Surface.ImageId.reset();
+		FEffectLayer Line = Plane;
+		Line.LayerId.Value = "line";
+		Line.Shape = FLineShape{ELineKind::Line, {{0, 0, 0}, {0.01, 0, 0}}, 0.001, {0, 1}, 100000};
+		Document.Layers.push_back(Line);
+		Render(0);
+		const QImage LinesFirst = Read();
+		std::swap(Document.Layers[0], Document.Layers[1]);
+		Render(0);
+		const QImage PlaneFirst = Read();
+		std::get<FLineShape>(Document.Layers.front().Shape).Copies = 99999;
+		const QImage WithinBudget = Render(0);
+		std::swap(Document.Layers[0], Document.Layers[1]);
+		const QImage Reversed = Render(0);
+		return !LinesFirst.isNull() && PlaneFirst == LinesFirst && !WithinBudget.isNull() &&
+		       WithinBudget != LinesFirst && !Reversed.isNull() && Reversed != LinesFirst ? 0 : 225;
+	}
 
 	// CIで実際の入力部品を操作し、単体テストでは見えない接続ミスを検出する。
 	int RunSmokeTest(QMainWindow& Window)
@@ -232,6 +499,75 @@ namespace GEE::Editor
 			{
 				return 178;
 			}
+			// 作品を開き直した一覧から表示名と種類で絞り、実際のドラッグデータを割当欄に渡す。
+			QListWidget* Assets = Window.findChild<QListWidget*>("Assets");
+			QLineEdit* SearchAssets = Window.findChild<QLineEdit*>("AssetSearch");
+			QComboBox* Kind = Window.findChild<QComboBox*>("AssetKind");
+			if (!Assets || Assets->count() != 3 || !SearchAssets || !Kind)
+			{
+				return 211;
+			}
+			SearchAssets->setText("oIs");
+			if (!Assets->item(0)->isHidden() || Assets->item(1)->isHidden() || !Assets->item(2)->isHidden())
+			{
+				return 212;
+			}
+			Kind->setCurrentIndex(2);
+			if (!Assets->item(1)->isHidden())
+			{
+				return 213;
+			}
+			SearchAssets->clear();
+			if (Assets->item(2)->isHidden() || !Assets->item(0)->isHidden())
+			{
+				return 214;
+			}
+			Kind->setCurrentIndex(0);
+			const auto DropMask = [Assets, Mask](int Row, bool bOtherProject = false)
+			{
+				const std::unique_ptr<QMimeData> Data(Assets->model()->mimeData({Assets->model()->index(Row, 0)}));
+				if (!Data)
+				{
+					return false;
+				}
+				if (bOtherProject)
+				{
+					// IDと種類が同じでも、別の作品で作成したドラッグなら受け付けない。
+					const QString Format = Data->formats().front();
+					const QByteArray Id = Assets->item(Row)->data(Qt::UserRole).toByteArray();
+					const QByteArray Payload = Data->data(Format);
+					Data->setData(Format, QByteArray(Payload.size() - Id.size(), 'x') + Id);
+				}
+				const QPoint Center = Mask->rect().center();
+				QDragEnterEvent Enter(Center, Qt::CopyAction, Data.get(), Qt::LeftButton, Qt::NoModifier);
+				QApplication::sendEvent(Mask, &Enter);
+				if (!Enter.isAccepted())
+				{
+					return false;
+				}
+				QDropEvent Drop(Center, Qt::CopyAction, Data.get(), Qt::LeftButton, Qt::NoModifier);
+				QApplication::sendEvent(Mask, &Drop);
+				return Drop.isAccepted();
+			};
+			if (DropMask(2) || DropMask(1, true) || Mask->currentIndex() != 0)
+			{
+				return 215;
+			}
+			Lock->click();
+			if (DropMask(1) || Mask->currentIndex() != 0)
+			{
+				return 216;
+			}
+			Lock->click();
+			if (!DropMask(1) || Mask->currentData().toString() != "noise")
+			{
+				return 217;
+			}
+			Undo->trigger();
+			if (Mask->currentIndex() != 0 || Read() != Barrier)
+			{
+				return 218;
+			}
 			Scroll->setValue(0);
 			if (Read() == Barrier)
 			{
@@ -260,14 +596,24 @@ namespace GEE::Editor
 				return 182;
 			}
 			bool bWarned = false;
-			QTimer::singleShot(0, &Window, [&bWarned]()
+			const auto CheckMissingMesh = [&bWarned]()
 			{
 				if (QMessageBox* Box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget()))
 				{
 					bWarned = Box->text().contains("shard.obj") && Box->text().contains("破片");
 					Box->accept();
 				}
-			});
+			};
+			// 上書きは欠損した既存参照を維持し、素材を手動で再読込する前にも警告する。
+			QTimer::singleShot(0, &Window, CheckMissingMesh);
+			Save->trigger();
+			QApplication::processEvents();
+			if (!bWarned || Window.windowTitle().contains('*'))
+			{
+				return 195;
+			}
+			bWarned = false;
+			QTimer::singleShot(0, &Window, CheckMissingMesh);
 			Reload->click();
 			QApplication::processEvents();
 			if (!bWarned || Read() != WithoutMesh || !QFile::rename(MeshFile + ".missing", MeshFile))
@@ -287,7 +633,7 @@ namespace GEE::Editor
 			Choose(MeshFile);
 			Import->click();
 			const QImage WithImport = Read();
-			if (Rows->rowCount() != 3 || WithImport.isNull() || WithImport == Barrier)
+			if (Rows->rowCount() != 3 || Assets->count() != 4 || WithImport.isNull() || WithImport == Barrier)
 			{
 				return 186;
 			}
@@ -322,7 +668,7 @@ namespace GEE::Editor
 				return 194;
 			}
 			Undo->trigger();
-			return Rows->rowCount() == 2 && Read() == Barrier ? 0 : 187;
+			return Rows->rowCount() == 2 && Assets->count() == 3 && Read() == Barrier ? 0 : 187;
 		}
 		if (QApplication::arguments().contains("--gpu"))
 		{
@@ -394,8 +740,6 @@ namespace GEE::Editor
 				return 49;
 			}
 			Perspective->click();
-			// 最小化からの復帰サイズはデスクトップの作業領域にも依存する。
-			Window.resize(Window.width() == 1100 ? 1440 : 1100, 740);
 			Dock->setFloating(true);
 			Dock->hide();
 			QApplication::processEvents();
@@ -403,12 +747,17 @@ namespace GEE::Editor
 			Dock->show();
 			QApplication::sync();
 			QApplication::processEvents();
+			// Dock再配置後の実寸から広げ、最小寸法や復帰時の作業領域に依存しないようにする。
+			const QSize ReattachedSize = View->size();
+			Window.resize(Window.size() + QSize(160, 96));
+			QApplication::sync();
+			QApplication::processEvents();
 			const QImage Resized = Read();
 			if (Resized.isNull())
 			{
 				return 110 + View->property("RenderStatus").toInt();
 			}
-			if (Resized.size() == Before.size())
+			if (Resized.size() == Before.size() || View->size() == ReattachedSize)
 			{
 				return 50;
 			}
@@ -436,6 +785,11 @@ namespace GEE::Editor
 			}
 			Undo->trigger();
 			Seek->setValue(4700);
+			const int PreviewResult = CheckPreview(*static_cast<FComposition*>(Canvas), Read);
+			if (PreviewResult)
+			{
+				return PreviewResult;
+			}
 			NextApi->trigger();
 			return QSettings().value("PreviewApi").toString() == NextApi->objectName().mid(3) && Seek->value() == 4700 ? 0 : 51;
 		}
@@ -658,7 +1012,7 @@ namespace GEE::Editor
 				Layer.Tracks.push_back({"surface.opacity", ETimeAxis::Seconds,
 				    {OriginalKey, FEffectKey{{"b"}, 1., 1., EInterpolationMode::Linear, {}}}});
 				const FProperty Property{"surface.opacity", "ratio", FValue{1.}, 0., 1.};
-				for (int Case = 0; Case < 3; ++Case)
+				for (int Case = 0; Case < 7; ++Case)
 				{
 					QTimer::singleShot(0, &Window, [Case]()
 					{
@@ -667,9 +1021,17 @@ namespace GEE::Editor
 						{
 							Dialog->findChild<QComboBox*>("KeySelection")->setCurrentIndex(1);
 						}
-						if (Case == 2)
+						if (Case == 2 || Case == 4)
 						{
 							Dialog->findChild<QDoubleSpinBox*>("KeyValue")->setValue(.5);
+						}
+						if (Case == 6)
+						{
+							Dialog->findChild<QComboBox*>("Interpolation")->setCurrentIndex(static_cast<int>(EInterpolationMode::Hold));
+						}
+						if (Case >= 3)
+						{
+							Dialog->findChild<QDoubleSpinBox*>("KeyTime")->setValue(Case >= 5 ? .5 : 1.5);
 						}
 						Dialog->findChild<QPushButton*>("ApplyKey")->click();
 					});
@@ -680,6 +1042,22 @@ namespace GEE::Editor
 						Wanted.Value = .5;
 					}
 					const FPutKey* Put = Command ? std::get_if<FPutKey>(&*Command) : nullptr;
+					if (Case >= 5)
+					{
+						if (Case == 6)
+						{
+							Check("EnteredInterpolation", Put && Put->Key.Interpolation == EInterpolationMode::Hold && !Put->Key.Handles);
+						}
+						const double ExpectedValue = Simulation::Interpolate(Layer.Tracks.front().Keys, .5);
+						Check("InterpolatedValue", Put && Put->Key.Time == .5 && std::abs(Put->Key.Value - ExpectedValue) < 1e-9);
+						continue;
+					}
+					if (Case >= 3)
+					{
+						Check(Case == 3 ? "NewKeyValue" : "EnteredValue",
+						      Put && Put->Key.Time == 1.5 && Put->Key.Value == (Case == 3 ? 1. : .5));
+						continue;
+					}
 					if (Put)
 					{
 						Log << "mode=" << static_cast<int>(Put->Key.Interpolation) << " handles="
@@ -829,8 +1207,55 @@ namespace GEE::Editor
 		{
 			return 19;
 		}
+		// 1コマが目盛の最小刻みより短い場合も、往復で正確な時刻に戻る。
+		// --work-save では 60 倍すると整数をわずかに超える長さも検査する。
+		QTimer::singleShot(0, &Window, [bSaveWork]()
+		{
+			QWidget* Dialog = QApplication::activeModalWidget();
+			Dialog->findChild<QLineEdit*>("duration")->setText(bSaveWork ? "512.2" : "600");
+			Dialog->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok)->click();
+		});
+		New->trigger();
+		QLabel* Stamp = Window.findChild<QLabel*>("Time");
+		QAction* Loop = Window.findChild<QAction*>("LoopPlayback");
+		QAction* Playback = Window.findChild<QAction*>("Play");
+		QKeyEvent Right(QEvent::KeyPress, Qt::Key_Right, Qt::NoModifier);
+		QKeyEvent Left(QEvent::KeyPress, Qt::Key_Left, Qt::NoModifier);
+		QApplication::sendEvent(Seek, &Right);
+		if (!Stamp || !Stamp->text().contains("0.017 s") || !Loop || !Loop->isChecked() || !Playback)
+		{
+			return 201;
+		}
+		QApplication::sendEvent(Seek, &Left);
+		if (!Stamp->text().contains("0.000 s"))
+		{
+			return 202;
+		}
+		Loop->setChecked(false);
+		Seek->setValue(Seek->maximum());
+		Playback->trigger();
+		QEventLoop Wait;
+		QTimer::singleShot(150, &Wait, &QEventLoop::quit);
+		Wait.exec();
+		const QString LastFrame = bSaveWork ? "512.183 s" : "599.983 s";
+		if (!Stamp->text().contains(LastFrame) || Playback->text() != "再生")
+		{
+			return 203;
+		}
+		QApplication::sendEvent(Seek, &Left);
+		if (!Stamp->text().contains(bSaveWork ? "512.167 s" : "599.967 s"))
+		{
+			return 204;
+		}
+		QApplication::sendEvent(Seek, &Right);
+		if (!Stamp->text().contains(LastFrame))
+		{
+			return 205;
+		}
+		Loop->setChecked(true);
+		bool bDiscarded = false;
 		bool bRejectedZero = false;
-		QTimer::singleShot(0, &Window, [&bRejectedZero]()
+		QTimer::singleShot(0, &Window, [&Window, &bRejectedZero, &bDiscarded]()
 		{
 			QDialog* Dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
 			if (!Dialog)
@@ -852,6 +1277,16 @@ namespace GEE::Editor
 			Width->setText("1280");
 			Height->setText("720");
 			Title->setText("First Effect");
+			// 長尺試験の空作品も未保存なので、次の作成時には破棄を確認する。
+			QTimer::singleShot(0, &Window, [&bDiscarded]()
+			{
+				QMessageBox* Confirm = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
+				if (Confirm && Confirm->button(QMessageBox::Discard))
+				{
+					bDiscarded = true;
+					Confirm->button(QMessageBox::Discard)->click();
+				}
+			});
 			Buttons->button(QDialogButtonBox::Ok)->click();
 		});
 		New->trigger();
@@ -863,7 +1298,7 @@ namespace GEE::Editor
 		{
 			return 31;
 		}
-		if (!bRejectedZero || Home->isVisible() || Rows->rowCount() || Seek->value() ||
+		if (!bDiscarded || !bRejectedZero || Home->isVisible() || Rows->rowCount() || Seek->value() ||
 		    Count->isEnabled() || Halve->isEnabled() || !Save->isEnabled() ||
 		    !Capture(Directory + "/Empty.png"))
 		{
@@ -995,6 +1430,33 @@ namespace GEE::Editor
 				{
 					return 165 + I;
 				}
+				if (I == 2)
+				{
+					// 始点だけを消す場合は参照元の帯を示し、追加の履歴と選択を維持する。
+					Rows->setCurrentCell(0, 0, QItemSelectionModel::ClearAndSelect | QItemSelectionModel::Rows);
+					QAction* Remove = Window.findChild<QAction*>("Remove");
+					if (!Remove || !Remove->isEnabled())
+					{
+						return 196;
+					}
+					const QImage SelectedBeamSource = Read();
+					bool bNamedBeam = false;
+					QTimer::singleShot(0, &Window, [&bNamedBeam]()
+					{
+						if (QMessageBox* Box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget()))
+						{
+							bNamedBeam = Box->text().contains("レーザー");
+							Box->accept();
+						}
+					});
+					Remove->trigger();
+					QApplication::processEvents();
+					if (!bNamedBeam || Rows->rowCount() != 3 || Rows->currentRow() != 0 ||
+					    SelectedBeamSource.isNull() || Read() != SelectedBeamSource)
+					{
+						return 197;
+					}
+				}
 				Undo->trigger();
 				if (Rows->rowCount() || Read() != Empty)
 				{
@@ -1056,6 +1518,10 @@ namespace GEE::Editor
 			{
 				return 25;
 			}
+			if (Preset == Presets.front() && !CheckTimeline(Window, Rows, Seek, Undo, Lock))
+			{
+				return 226;
+			}
 			Undo->trigger();
 			if (Rows->rowCount() != 0)
 			{
@@ -1090,6 +1556,40 @@ namespace GEE::Editor
 		if (Before <= 0 || !Capture(Directory + "/Preview.png"))
 		{
 			return 4;
+		}
+		// 発生数だけを保護し、別項目の編集、選択の往復、解除を確認する。
+		QMenu* PropertiesMenu = Window.findChild<QMenu*>("PropertyLocks");
+		QDoubleSpinBox* Strength = Window.findChild<QDoubleSpinBox*>("surface.opacity");
+		if (!PropertiesMenu || !Strength || !PropertiesMenu->isEnabled())
+		{
+			return 211;
+		}
+		PropertiesMenu->aboutToShow();
+		QAction* ProtectCount = PropertiesMenu->findChild<QAction*>("emit.count");
+		if (!ProtectCount)
+		{
+			return 212;
+		}
+		ProtectCount->trigger();
+		const double OpacityBefore = Strength->value();
+		Strength->setValue(OpacityBefore == .3 ? .6 : .3);
+		if (Count->isEnabled() || Halve->isEnabled() || !Strength->isEnabled() || Strength->value() == OpacityBefore)
+		{
+			return 213;
+		}
+		Undo->trigger();
+		Rows->setCurrentCell(1, 0);
+		Rows->setCurrentCell(0, 0);
+		PropertiesMenu->aboutToShow();
+		ProtectCount = PropertiesMenu->findChild<QAction*>("emit.count");
+		if (!ProtectCount || !ProtectCount->isChecked() || Count->isEnabled() || Strength->value() != OpacityBefore)
+		{
+			return 214;
+		}
+		ProtectCount->trigger();
+		if (!Count->isEnabled() || !Halve->isEnabled() || Count->value() != Before)
+		{
+			return 215;
 		}
 		// グリッドを消して、視点操作で作品自体の投影が変わることを確認する。
 		Grid->click();
@@ -1211,6 +1711,20 @@ namespace GEE::Editor
 		    !Capture(Directory + "/English.png"))
 		{
 			return 13;
+		}
+		QComboBox* AssetKind = Window.findChild<QComboBox*>("AssetKind");
+		if (!AssetKind || AssetKind->currentText() != "All assets")
+		{
+			return 230;
+		}
+		QStyleOptionComboBox Options;
+		Options.initFrom(AssetKind);
+		Options.frame = AssetKind->hasFrame();
+		const QRect Field = AssetKind->style()->subControlRect(
+		    QStyle::CC_ComboBox, &Options, QStyle::SC_ComboBoxEditField, AssetKind);
+		if (Field.width() < AssetKind->fontMetrics().horizontalAdvance(AssetKind->currentText()))
+		{
+			return 231;
 		}
 		Compare->click();
 		if (Compare->text() != "Show proposal" || !Accept->isEnabled())
