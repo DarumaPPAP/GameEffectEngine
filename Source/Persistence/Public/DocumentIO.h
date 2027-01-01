@@ -73,6 +73,10 @@ namespace GEE::Persistence
 	/** 一時領域に作品を復元する。欠損素材は参照を維持して返す。 */
 	[[nodiscard]] std::expected<FLoadedDocument, FDocumentError> LoadDocument(
 	    const std::filesystem::path& FilePath);
+	/** 検証済みの素材が別名保存先にも同じ内容で存在するか確認する。リンクや欠損は認めない。 */
+	[[nodiscard]] bool HasMatchingAsset(const std::filesystem::path& SourceDirectory,
+	                                    const std::filesystem::path& DestinationDirectory,
+	                                    const Core::FEffectAsset& Asset);
 	/** 検証済み作品の素材を新規ファイルにコピーする。既存ファイルは上書きしない。 */
 	[[nodiscard]] bool CopyAsset(const std::filesystem::path& Source, const std::filesystem::path& Directory,
 	                             const Core::FEffectAsset& Asset);

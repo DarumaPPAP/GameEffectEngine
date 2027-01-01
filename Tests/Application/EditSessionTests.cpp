@@ -345,6 +345,34 @@ namespace GEE::Tests
 			          Session.Redo() && Session.Document() == Before, Prefix + "UnlockedRedo");
 		}
 
+		void TestSaveAsAssets(const std::filesystem::path& Root, const FEffectDocument& Hit)
+		{
+			const std::filesystem::path Source = Root / "source";
+			const std::filesystem::path Destination = Root / "destination";
+			std::filesystem::create_directories(Source);
+			std::filesystem::create_directories(Destination / "assets");
+			const std::filesystem::path Original = Source / "first.json";
+			const std::filesystem::path Alternate = Destination / "second.json";
+			const FEffectAsset Image{{"image"}, "画像", EAssetKind::Image, "assets/image.png"};
+			FEditSession Session({Hit, SaveDocument(Hit, Original).value()});
+			Session.Select({Sparks}).value();
+			std::ofstream(Source / "input.png") << "abc";
+			Session.ImportImage(Image, Source / "input.png").value();
+			const FEffectDocument Imported = Session.Document();
+			std::ofstream(Destination / Image.RelativePath) << "abd";
+			Check(!Session.Save(Alternate) && !std::filesystem::exists(Alternate) && Session.FilePath() == Original &&
+			          Session.IsDirty() && Session.Document() == Imported, "Edit.SaveAsRejectsDifferentAsset");
+			Session.Undo().value();
+			std::filesystem::remove(Destination / Image.RelativePath);
+			Check(!Session.Save(Alternate) && Session.FilePath() == Original && !Session.IsDirty() &&
+			          Session.Document() == Hit, "Edit.SaveAsPreservesPendingImport");
+			std::filesystem::copy_file(Source / Image.RelativePath, Destination / Image.RelativePath);
+			Check(Session.Save(Alternate) && Session.Redo() && Session.Document() == Imported && Session.Save() &&
+			          LoadDocument(Alternate).value().Document == Imported, "Edit.SaveAsRedoRoundTrip");
+			Check(Session.Save(Source / "third.json") && Session.Save(Source / "fourth.json"),
+			      "Edit.SaveAsMatchingAssets");
+		}
+
 		void TestAssignment(const std::filesystem::path& Root, FEffectDocument Hit)
 		{
 			const std::filesystem::path Folder = Root / "assign";
@@ -457,6 +485,7 @@ namespace GEE::Tests
 		TestBaseLock(Hit, "motion.offset.", "m");
 		TestBaseLock(Hit, "motion.rotation.", "deg");
 		TestBaseLock(Hit, "motion.scale.", "ratio");
+		TestSaveAsAssets(Root, Hit.Document);
 		TestAssignment(Root, Hit.Document);
 	}
 }

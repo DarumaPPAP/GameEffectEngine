@@ -468,6 +468,33 @@ namespace GEE::Application
 	{
 		const Persistence::FFileSnapshot& Snapshot = State.File.Snapshot;
 		const bool bOverwrite = Path.empty() || Path == Snapshot.Path;
+		if (!bOverwrite && !Snapshot.Path.empty() && Path.parent_path() != Snapshot.Path.parent_path())
+		{
+			// 別名保存後も履歴を保持するため、取り消し中の取込も同じ素材へ戻せることを確認する。
+			const std::filesystem::path Source = Snapshot.Path.parent_path();
+			const std::filesystem::path Destination = Path.parent_path();
+			const auto Matches = [&](const FEffectAsset& Asset)
+			{
+				return Persistence::HasMatchingAsset(Source, Destination, Asset);
+			};
+			for (const FEffectAsset& Asset : Document().Assets)
+			{
+				if (!Matches(Asset))
+				{
+					return std::unexpected(Persistence::FDocumentError{Persistence::EDocumentError::UnsafeAsset,
+					    Asset.RelativePath, "別名保存先に元と同じ素材が必要です"});
+				}
+			}
+			for (std::size_t Index = Cursor; Index < History.size(); ++Index)
+			{
+				const std::optional<FEffectAsset>& Asset = History[Index].ImportedAsset;
+				if (Asset && !Matches(*Asset))
+				{
+					return std::unexpected(Persistence::FDocumentError{Persistence::EDocumentError::UnsafeAsset,
+					    Asset->RelativePath, "別名保存先にやり直し用の素材が必要です"});
+				}
+			}
+		}
 		std::expected<Persistence::FSaveResult, Persistence::FDocumentError> Result = Persistence::SaveDocument(
 		    Document(), bOverwrite ? Snapshot.Path : Path, bOverwrite ? &Snapshot : nullptr);
 		if (!Result)
