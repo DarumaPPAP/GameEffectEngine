@@ -1,7 +1,9 @@
 #pragma once
+#include "EffectIds.h"
 #include <cstdint>
 #include <cmath>
 #include <expected>
+#include <optional>
 #include <string>
 
 namespace GEE::Core
@@ -13,6 +15,8 @@ namespace GEE::Core
 	{
 		std::string Location;
 		std::string Reason;
+		/** 親・帯の参照先がない場合、操作の取り消し後も特定できる参照元のID。 */
+		std::optional<FLayerId> ReferencingLayer{};
 	};
 
 	/** 形式版1の読込精度と、編集確定・評価に必要な時間分解能を区別する。 */

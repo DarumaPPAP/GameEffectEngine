@@ -323,7 +323,19 @@ namespace GEE::Editor
 					{
 						Commands.emplace_back(FRemove{Id});
 					}
-					Finish(Session->Edit(Commands));
+					const FEditResult Result = Session->Edit(Commands);
+					if (!Result && Result.error().ReferencingLayer)
+					{
+						const FLayerId& Id = *Result.error().ReferencingLayer;
+						const auto Layer = std::ranges::find(Document().Layers, Id, &FEffectLayer::LayerId);
+						QMessageBox Dialog(QMessageBox::Warning, Strings.Text("Remove"),
+						    Strings.Text("ReferencedBy") + "\n" + QString::fromStdString(Layer->Name) +
+						    " [" + QString::fromStdString(Id.Value) + "]", QMessageBox::Ok, this);
+						Dialog.setTextFormat(Qt::PlainText);
+						Dialog.exec();
+						return;
+					}
+					Finish(Result);
 				});
 				Up = BindText(Edit->addAction(QString(), this, [this]() { MoveLayer(-1); }), "MoveUp");
 				Down = BindText(Edit->addAction(QString(), this, [this]() { MoveLayer(1); }), "MoveDown");
