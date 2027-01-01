@@ -14,6 +14,7 @@
 #include <QDropEvent>
 #include <QListWidget>
 #include <QMimeData>
+#include <QByteArray>
 #include <memory>
 #include <QRadioButton>
 #include <QDialog>
@@ -261,12 +262,20 @@ namespace GEE::Editor
 				return 214;
 			}
 			Kind->setCurrentIndex(0);
-			const auto DropMask = [Assets, Mask](int Row)
+			const auto DropMask = [Assets, Mask](int Row, bool bOtherProject = false)
 			{
 				const std::unique_ptr<QMimeData> Data(Assets->model()->mimeData({Assets->model()->index(Row, 0)}));
 				if (!Data)
 				{
 					return false;
+				}
+				if (bOtherProject)
+				{
+					// IDと種類が同じでも、別の作品で作成したドラッグなら受け付けない。
+					const QString Format = Data->formats().front();
+					const QByteArray Id = Assets->item(Row)->data(Qt::UserRole).toByteArray();
+					const QByteArray Payload = Data->data(Format);
+					Data->setData(Format, QByteArray(Payload.size() - Id.size(), 'x') + Id);
 				}
 				const QPoint Center = Mask->rect().center();
 				QDragEnterEvent Enter(Center, Qt::CopyAction, Data.get(), Qt::LeftButton, Qt::NoModifier);
@@ -279,7 +288,7 @@ namespace GEE::Editor
 				QApplication::sendEvent(Mask, &Drop);
 				return Drop.isAccepted();
 			};
-			if (DropMask(2) || Mask->currentIndex() != 0)
+			if (DropMask(2) || DropMask(1, true) || Mask->currentIndex() != 0)
 			{
 				return 215;
 			}

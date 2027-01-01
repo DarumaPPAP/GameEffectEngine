@@ -15,6 +15,7 @@
 #include <QDropEvent>
 #include <QListWidget>
 #include <QMimeData>
+#include <QByteArray>
 #include <QUuid>
 #include <QWheelEvent>
 #include <vector>
@@ -114,6 +115,10 @@ namespace GEE::Editor
 		// 同名の素材を区別し、ドラッグにパスや素材本体を含めない。
 		class FAssetList final : public QListWidget
 		{
+		public:
+			// 作品間で同じ素材IDが使われるため、読込ごとに固定長の識別子を付ける。
+			QByteArray DragPrefix;
+
 		protected:
 			QStringList mimeTypes() const override
 			{
@@ -127,13 +132,18 @@ namespace GEE::Editor
 					return nullptr;
 				}
 				QMimeData* Data = new QMimeData;
-				Data->setData(AssetFormat, Items.front()->data(Qt::UserRole).toByteArray());
+				Data->setData(AssetFormat, DragPrefix + Items.front()->data(Qt::UserRole).toByteArray());
 				return Data;
 			}
 		};
 
 		class FAssetSlot final : public QComboBox
 		{
+		public:
+			explicit FAssetSlot(const FAssetList& InSource) : Source(InSource)
+			{
+			}
+
 		protected:
 			void dragEnterEvent(QDragEnterEvent* Event) override
 			{
@@ -159,9 +169,16 @@ namespace GEE::Editor
 			}
 
 		private:
+			const FAssetList& Source;
+
 			int DropIndex(const QDropEvent* Event) const
 			{
-				const QString Id = QString::fromUtf8(Event->mimeData()->data(AssetFormat));
+				const QByteArray Payload = Event->mimeData()->data(AssetFormat);
+				if (!Payload.startsWith(Source.DragPrefix))
+				{
+					return -1;
+				}
+				const QString Id = QString::fromUtf8(Payload.sliced(Source.DragPrefix.size()));
 				return isEnabled() && isVisible() && !Id.isEmpty() ? findData(Id) : -1;
 			}
 		};
@@ -1400,6 +1417,7 @@ namespace GEE::Editor
 
 			void LoadAssets()
 			{
+				Assets->DragPrefix = QUuid::createUuid().toRfc4122();
 				Assets->clear();
 				Canvas->ClearAssets();
 				const std::expected<std::vector<FMissingAsset>, FDocumentError> Missing = Session->InspectAssets();
@@ -2636,10 +2654,11 @@ namespace GEE::Editor
 			QPushButton* Curve = new QPushButton;
 			QComboBox* Blend = new QComboBox;
 			QComboBox* Facing = new QComboBox;
-			QComboBox* Image = new FAssetSlot;
-			QComboBox* Mask = new FAssetSlot;
-			QComboBox* Noise = new FAssetSlot;
-			QComboBox* Mesh = new FAssetSlot;
+			FAssetList* Assets = new FAssetList;
+			QComboBox* Image = new FAssetSlot(*Assets);
+			QComboBox* Mask = new FAssetSlot(*Assets);
+			QComboBox* Noise = new FAssetSlot(*Assets);
+			QComboBox* Mesh = new FAssetSlot(*Assets);
 			QCheckBox* Sheet = new QCheckBox;
 			QCheckBox* LoopSheet = new QCheckBox;
 			QPushButton* ImportMask = new QPushButton;
@@ -2662,7 +2681,6 @@ namespace GEE::Editor
 			QLabel* Metadata = new QLabel;
 			QLineEdit* AssetSearch = new QLineEdit;
 			QComboBox* AssetKind = new QComboBox;
-			FAssetList* Assets = new FAssetList;
 			QLineEdit* Search = new QLineEdit;
 			QList<QPushButton*> PresetButtons;
 			QPushButton* Compare = new QPushButton;
