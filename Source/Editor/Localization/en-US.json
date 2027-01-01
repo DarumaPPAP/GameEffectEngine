@@ -1,4 +1,7 @@
 {
+  "AssetSearch": "Search assets",
+  "AllAssets": "All assets",
+  "AssetDropHint": "Drag to the image, mask, dissolve noise or mesh field to assign.",
   "File": "File",
   "Open": "Open…",
   "Save": "Save",

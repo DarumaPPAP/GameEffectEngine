@@ -1,4 +1,7 @@
 {
+  "AssetSearch": "素材名を検索",
+  "AllAssets": "全素材",
+  "AssetDropHint": "画像・マスク・溶解ノイズ・メッシュの欄にドラッグして割り当てます。",
   "File": "ファイル",
   "Open": "開く…",
   "Save": "保存",

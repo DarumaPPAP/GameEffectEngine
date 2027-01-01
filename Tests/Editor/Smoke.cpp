@@ -10,6 +10,11 @@
 #include <QDockWidget>
 #include <QImage>
 #include <QMouseEvent>
+#include <QDragEnterEvent>
+#include <QDropEvent>
+#include <QListWidget>
+#include <QMimeData>
+#include <memory>
 #include <QRadioButton>
 #include <QDialog>
 #include <QDir>
@@ -232,6 +237,67 @@ namespace GEE::Editor
 			{
 				return 178;
 			}
+			// 作品を開き直した一覧から表示名と種類で絞り、実際のドラッグデータを割当欄に渡す。
+			QListWidget* Assets = Window.findChild<QListWidget*>("Assets");
+			QLineEdit* SearchAssets = Window.findChild<QLineEdit*>("AssetSearch");
+			QComboBox* Kind = Window.findChild<QComboBox*>("AssetKind");
+			if (!Assets || Assets->count() != 3 || !SearchAssets || !Kind)
+			{
+				return 211;
+			}
+			SearchAssets->setText("oIs");
+			if (!Assets->item(0)->isHidden() || Assets->item(1)->isHidden() || !Assets->item(2)->isHidden())
+			{
+				return 212;
+			}
+			Kind->setCurrentIndex(2);
+			if (!Assets->item(1)->isHidden())
+			{
+				return 213;
+			}
+			SearchAssets->clear();
+			if (Assets->item(2)->isHidden() || !Assets->item(0)->isHidden())
+			{
+				return 214;
+			}
+			Kind->setCurrentIndex(0);
+			const auto DropMask = [Assets, Mask](int Row)
+			{
+				const std::unique_ptr<QMimeData> Data(Assets->model()->mimeData({Assets->model()->index(Row, 0)}));
+				if (!Data)
+				{
+					return false;
+				}
+				const QPoint Center = Mask->rect().center();
+				QDragEnterEvent Enter(Center, Qt::CopyAction, Data.get(), Qt::LeftButton, Qt::NoModifier);
+				QApplication::sendEvent(Mask, &Enter);
+				if (!Enter.isAccepted())
+				{
+					return false;
+				}
+				QDropEvent Drop(Center, Qt::CopyAction, Data.get(), Qt::LeftButton, Qt::NoModifier);
+				QApplication::sendEvent(Mask, &Drop);
+				return Drop.isAccepted();
+			};
+			if (DropMask(2) || Mask->currentIndex() != 0)
+			{
+				return 215;
+			}
+			Lock->click();
+			if (DropMask(1) || Mask->currentIndex() != 0)
+			{
+				return 216;
+			}
+			Lock->click();
+			if (!DropMask(1) || Mask->currentData().toString() != "noise")
+			{
+				return 217;
+			}
+			Undo->trigger();
+			if (Mask->currentIndex() != 0 || Read() != Barrier)
+			{
+				return 218;
+			}
 			Scroll->setValue(0);
 			if (Read() == Barrier)
 			{
@@ -287,7 +353,7 @@ namespace GEE::Editor
 			Choose(MeshFile);
 			Import->click();
 			const QImage WithImport = Read();
-			if (Rows->rowCount() != 3 || WithImport.isNull() || WithImport == Barrier)
+			if (Rows->rowCount() != 3 || Assets->count() != 4 || WithImport.isNull() || WithImport == Barrier)
 			{
 				return 186;
 			}
@@ -322,7 +388,7 @@ namespace GEE::Editor
 				return 194;
 			}
 			Undo->trigger();
-			return Rows->rowCount() == 2 && Read() == Barrier ? 0 : 187;
+			return Rows->rowCount() == 2 && Assets->count() == 3 && Read() == Barrier ? 0 : 187;
 		}
 		if (QApplication::arguments().contains("--gpu"))
 		{
