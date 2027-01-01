@@ -44,6 +44,8 @@ namespace GEE::Simulation
 		double AgeSeconds;
 		double LifeRatio;
 		FVector Position;
+		/** 速度向き平面の世界空間の進行方向。長さは使用しない。 */
+		FVector TravelDirection;
 		std::array<FVector, 3> Basis;
 		FVector RotationDegrees;
 		FVector Scale;

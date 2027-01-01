@@ -2,6 +2,8 @@
 #include "EffectLayer.h"
 #include <Windows.h>
 #include <algorithm>
+#include <array>
+#include <fstream>
 #include <system_error>
 #include <unordered_map>
 #include <utility>
@@ -123,6 +125,34 @@ namespace GEE::Persistence::Private
 
 namespace GEE::Persistence
 {
+	bool HasMatchingAsset(const std::filesystem::path& SourceDirectory,
+	                      const std::filesystem::path& DestinationDirectory, const Core::FEffectAsset& Asset)
+	{
+		const std::filesystem::path Source = SourceDirectory / Asset.RelativePath;
+		const std::filesystem::path Destination = DestinationDirectory / Asset.RelativePath;
+		if (!Private::IsPresent(SourceDirectory / L"assets", true).value_or(false) ||
+		    !Private::IsPresent(DestinationDirectory / L"assets", true).value_or(false) ||
+		    !Private::IsPresent(Source, false).value_or(false) || !Private::IsPresent(Destination, false).value_or(false))
+		{
+			return false;
+		}
+		// 大きな画像やメッシュも一定量ずつ照合し、日時やサイズだけで同一と判断しない。
+		std::ifstream Original(Source, std::ios::binary);
+		std::ifstream Copy(Destination, std::ios::binary);
+		std::array<char, 16384> Left;
+		std::array<char, 16384> Right;
+		while (Original && Copy)
+		{
+			Original.read(Left.data(), Left.size());
+			Copy.read(Right.data(), Right.size());
+			if (Original.gcount() != Copy.gcount() || !std::equal(Left.begin(), Left.begin() + Original.gcount(), Right.begin()))
+			{
+				return false;
+			}
+		}
+		return Original.eof() && Copy.eof() && !Original.bad() && !Copy.bad();
+	}
+
 	bool CopyAsset(const std::filesystem::path& Source, const std::filesystem::path& Directory,
 	               const Core::FEffectAsset& Asset)
 	{

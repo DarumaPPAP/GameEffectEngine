@@ -312,6 +312,14 @@ namespace GEE::Tests
 			const FFrame Cut = At(Hit, 1.5);
 			Check(Cut.front().RibbonPoints == std::vector<FVector>{{1, 0, 0}, {3, 0, 0}, {3, 0.5, 0}},
 			      "M6.Trim");
+			Tail.Tracks.clear();
+			std::get<FRibbonPath>(Ribbon.Source).Trim = {0, 1};
+			const FSimulation FullPath = FSimulation::Compile(Hit).value();
+			FFrame Full = FullPath.Evaluate(1.5, 5).value();
+			Check(Full.front().RibbonPoints == std::vector<FVector>{{0, 0, 0}, {3, 0, 0}, {3, 1, 0}} &&
+			          !FullPath.Evaluate(1.5, 4) &&
+			          FullPath.Evaluate(1.5, 5, std::move(Full)).value() == At(Hit, 1.5),
+			      "M6.FullPathAndBudget");
 		}
 
 		void TestCurves(FEffectDocument Hit)
@@ -369,6 +377,9 @@ namespace GEE::Tests
 			Check(IsNear(Element.Position[1], 0.5) && IsNear(Element.RotationDegrees[2], 45) &&
 			          IsNear(Element.Scale[0], 2) && IsNear(Element.Color[1], 0.5),
 			      "Sim.Ballistic");
+			Check(At(Hit, 0.25).front().TravelDirection[1] > 0 &&
+			          Element.TravelDirection == FVector{} && At(Hit, 0.75).front().TravelDirection[1] < 0 &&
+			          At(Hit, 0.75).front().Birth.Velocity[1] == 2, "Sim.VelocityReversal");
 			Sparks.Motion.Drag = 1e-12;
 			Check(IsNear(At(Hit, 0.5).front().Position[1], 0.5), "Sim.SmallDrag");
 			Sparks.Motion.Drag = std::numeric_limits<double>::denorm_min();
@@ -383,6 +394,11 @@ namespace GEE::Tests
 			Check(At(Hit, 0.5).size() == 1 && At(Hit, 0.5).front().Position[0] == 0, "Sim.World");
 			Burst.Space = EEmissionSpace::Follow;
 			Check(IsNear(At(Hit, 0.5).front().Position[0], 0.5), "Sim.FollowHiddenParent");
+			const FSimulation Follow = FSimulation::Compile(Hit).value();
+			const FFrame MovingParent = Follow.Evaluate(0.5, 8).value();
+			Check(MovingParent.front().TravelDirection[0] > 0 && MovingParent.front().TravelDirection[1] < 0 &&
+			          Follow.Evaluate(0.8, 8) && Follow.Evaluate(0.5, 8).value() == MovingParent,
+			      "Sim.VelocityFollowSeek");
 			FEffectDocument Continuous = Hit;
 			Continuous.Layers[0].Emission = FRateEmission{2, FPointRegion{}, {1, 1}, {0, 0},
 			                                             EDirection::Up, EEmissionSpace::World};

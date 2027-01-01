@@ -224,6 +224,18 @@ namespace GEE::Simulation
 			GravityFactor = Product < 1e-4 ? Age * Age * (0.5 - Product / 6 + Product * Product / 24)
 			                               : (Age - SpeedFactor) / Drag;
 		}
+		const FPlaneShape* Plane = std::get_if<FPlaneShape>(&Layer.Shape);
+		if (Plane && Plane->Facing == EFacing::Velocity)
+		{
+			// 一定加速度と抵抗による変位を微分する。誕生時の初速は変更しない。
+			const double Decay = Product > 0 ? std::exp(-Product) : 1;
+			FVector Local{};
+			for (std::size_t Axis = 0; Axis < 3; ++Axis)
+			{
+				Local[Axis] = Velocity[Axis] * Decay + Motion.Acceleration[Axis] * SpeedFactor;
+			}
+			OutElement.TravelDirection = Transform(Frame.Basis, Local);
+		}
 		if (Motion.AmplitudeMeters > 0)
 		{
 			const double Phase = Turn * Random(Hash, "phase/0");

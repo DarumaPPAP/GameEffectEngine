@@ -1,5 +1,6 @@
 #include "AssetChecks.h"
 #include "Composition.h"
+#include "DocumentValidation.h"
 #include "McpConnection.h"
 #include "LocalModel.h"
 #include "ProposalChannel.h"
@@ -11,6 +12,11 @@
 #include <QDialog>
 #include <QDialogButtonBox>
 #include <QImageReader>
+#include <QDragEnterEvent>
+#include <QDropEvent>
+#include <QListWidget>
+#include <QMimeData>
+#include <QByteArray>
 #include <QUuid>
 #include <QWheelEvent>
 #include <vector>
@@ -20,6 +26,7 @@
 #include <QStackedWidget>
 #include "Localization.h"
 #include "TimeRuler.h"
+#include <QMouseEvent>
 #include <QActionGroup>
 #include <QInputMethodEvent>
 #include <QItemSelectionModel>
@@ -88,6 +95,7 @@
 #include <expected>
 #include <filesystem>
 #include <memory>
+#include <map>
 #include <string>
 #include <utility>
 #include <variant>
@@ -105,6 +113,79 @@ namespace GEE::Editor
 
 	namespace
 	{
+		const QString AssetFormat = QStringLiteral("application/x-gameeffectengine-asset");
+
+		// 同名の素材を区別し、ドラッグにパスや素材本体を含めない。
+		class FAssetList final : public QListWidget
+		{
+		public:
+			// 作品間で同じ素材IDが使われるため、読込ごとに固定長の識別子を付ける。
+			QByteArray DragPrefix;
+
+		protected:
+			QStringList mimeTypes() const override
+			{
+				return {AssetFormat};
+			}
+
+			QMimeData* mimeData(const QList<QListWidgetItem*>& Items) const override
+			{
+				if (Items.size() != 1)
+				{
+					return nullptr;
+				}
+				QMimeData* Data = new QMimeData;
+				Data->setData(AssetFormat, DragPrefix + Items.front()->data(Qt::UserRole).toByteArray());
+				return Data;
+			}
+		};
+
+		class FAssetSlot final : public QComboBox
+		{
+		public:
+			explicit FAssetSlot(const FAssetList& InSource) : Source(InSource)
+			{
+			}
+
+		protected:
+			void dragEnterEvent(QDragEnterEvent* Event) override
+			{
+				if (DropIndex(Event) >= 0)
+				{
+					Event->acceptProposedAction();
+				}
+			}
+
+			void dropEvent(QDropEvent* Event) override
+			{
+				const int Index = DropIndex(Event);
+				if (Index >= 0)
+				{
+					// 選択操作と同じ検査・確定経路で、割当できた場合だけ受け付ける。
+					const QString Id = itemData(Index).toString();
+					activated(Index);
+					if (currentData().toString() == Id)
+					{
+						Event->acceptProposedAction();
+					}
+				}
+			}
+
+		private:
+			const FAssetList& Source;
+
+			int DropIndex(const QDropEvent* Event) const
+			{
+				const QByteArray Payload = Event->mimeData()->data(AssetFormat);
+				if (!Payload.startsWith(Source.DragPrefix))
+				{
+					return -1;
+				}
+				const QString Id = QString::fromUtf8(Payload.sliced(Source.DragPrefix.size()));
+				return isEnabled() && isVisible() && !Id.isEmpty() ? findData(Id) : -1;
+			}
+		};
+
 		QIcon PresetIcon(const FEffectLayer& Layer)
 		{
 			QPixmap Image(56, 56);
@@ -209,6 +290,8 @@ namespace GEE::Editor
 				return Strings.Text("Version");
 			case EDocumentError::UnsafeAsset:
 				return Strings.Text("Asset");
+			case EDocumentError::SaveAsAssetMismatch:
+				return Strings.Text("SaveAsAssetMismatch");
 			case EDocumentError::Conflict:
 				return Strings.Text("Conflict");
 			case EDocumentError::Verification:
@@ -232,7 +315,10 @@ namespace GEE::Editor
 			    QMessageBox::Ok, Parent);
 			Dialog.setTextFormat(Qt::PlainText);
 			Dialog.setInformativeText(QString::fromStdString(Error.Location));
-			Dialog.setDetailedText(QString::fromStdString(Error.Reason));
+			if (Error.Code != EDocumentError::SaveAsAssetMismatch)
+			{
+				Dialog.setDetailedText(QString::fromStdString(Error.Reason));
+			}
 			Dialog.exec();
 		}
 
@@ -240,15 +326,19 @@ namespace GEE::Editor
 		class FBar final : public QStyledItemDelegate
 		{
 		public:
-			using QStyledItemDelegate::QStyledItemDelegate;
-			double Progress = 0;
+			FBar(QObject* Parent, const FTimeRuler& InRuler) : QStyledItemDelegate(Parent), Ruler(InRuler)
+			{
+			}
+
+		private:
+			const FTimeRuler& Ruler;
 
 			void paint(QPainter* Painter, const QStyleOptionViewItem& Option,
 			           const QModelIndex& Index) const override
 			{
 				const QRect R = Option.rect;
 				const int X = R.left();
-				const int W = R.width();
+				const int W = R.width() - 1;
 				Painter->save();
 				Painter->setClipRect(R);
 				Painter->fillRect(R, QColor(Option.state.testFlag(QStyle::State_Selected) ? "#242e39" : "#1c1d21"));
@@ -256,10 +346,10 @@ namespace GEE::Editor
 				{
 					Painter->fillRect(X + W * I / 10, R.top(), 1, R.height(), QColor("#35363b"));
 				}
-				const int Start = qRound(Index.data(Qt::UserRole).toDouble() * W);
-				const int End = qRound(Index.data(Qt::UserRole + 1).toDouble() * W);
+				const int Start = qRound(Ruler.Display(Index.data(Qt::UserRole).toDouble()) * W);
+				const int End = qRound(Ruler.Display(Index.data(Qt::UserRole + 1).toDouble()) * W);
 				const QColor Color = Index.data(Qt::UserRole + 2).value<QColor>();
-				const int Tail = qRound(Index.data(Qt::UserRole + 4).toDouble() * W);
+				const int Tail = qRound(Ruler.Display(Index.data(Qt::UserRole + 4).toDouble()) * W);
 				if (Tail > End)
 				{
 					Painter->fillRect(X + End, R.center().y() - 2, Tail - End, 4, Color.darker(190));
@@ -271,11 +361,11 @@ namespace GEE::Editor
 				Painter->setBrush(QColor("#edf1f5"));
 				for (const QVariant& Key : Keys)
 				{
-					const int K = X + qRound(Key.toDouble() * (W - 1));
+					const int K = X + qRound(Ruler.Display(Key.toDouble()) * W);
 					const int Y = R.center().y();
 					Painter->drawPolygon(QPolygon{QPoint(K, Y - 5), QPoint(K + 5, Y), QPoint(K, Y + 5), QPoint(K - 5, Y)});
 				}
-				Painter->fillRect(X + qRound(Progress * (W - 1)), R.top(), 2, R.height(), QColor("#5fc0ff"));
+				Painter->fillRect(X + qRound(Ruler.Display(Ruler.Progress) * W), R.top(), 2, R.height(), QColor("#5fc0ff"));
 				Painter->restore();
 			}
 		};
@@ -323,7 +413,19 @@ namespace GEE::Editor
 					{
 						Commands.emplace_back(FRemove{Id});
 					}
-					Finish(Session->Edit(Commands));
+					const FEditResult Result = Session->Edit(Commands);
+					if (!Result && Result.error().ReferencingLayer)
+					{
+						const FLayerId& Id = *Result.error().ReferencingLayer;
+						const auto Layer = std::ranges::find(Document().Layers, Id, &FEffectLayer::LayerId);
+						QMessageBox Dialog(QMessageBox::Warning, Strings.Text("Remove"),
+						    Strings.Text("ReferencedBy") + "\n" + QString::fromStdString(Layer->Name) +
+						    " [" + QString::fromStdString(Id.Value) + "]", QMessageBox::Ok, this);
+						Dialog.setTextFormat(Qt::PlainText);
+						Dialog.exec();
+						return;
+					}
+					Finish(Result);
 				});
 				Up = BindText(Edit->addAction(QString(), this, [this]() { MoveLayer(-1); }), "MoveUp");
 				Down = BindText(Edit->addAction(QString(), this, [this]() { MoveLayer(1); }), "MoveDown");
@@ -335,6 +437,10 @@ namespace GEE::Editor
 				Remove->setObjectName("Remove");
 				Up->setObjectName("MoveUp");
 				Down->setObjectName("MoveDown");
+				PropertyLocks = BindText(Edit->addMenu(QString()), "PropertyLocks", "title");
+				PropertyLocks->setObjectName("PropertyLocks");
+				PropertyLocks->setEnabled(false);
+				connect(PropertyLocks, &QMenu::aboutToShow, this, &FEditor::ListPropertyLocks);
 				View = BindText(menuBar()->addMenu(QString()), "Window", "title");
 				QMenu* Preferences = BindText(menuBar()->addMenu(QString()), "Preferences", "title");
 				QMenu* Languages = BindText(Preferences->addMenu(QString()), "Language", "title");
@@ -454,6 +560,10 @@ namespace GEE::Editor
 				BuildControls();
 				BuildTimeline();
 				View->addSeparator();
+				LoopPlayback = BindText(View->addAction(QString()), "LoopPlayback");
+				LoopPlayback->setObjectName("LoopPlayback");
+				LoopPlayback->setCheckable(true);
+				LoopPlayback->setChecked(true);
 				QAction* ResetLayout = BindText(View->addAction(QString()), "ResetLayout");
 				ResetLayout->setObjectName("ResetLayout");
 				connect(ResetLayout, &QAction::triggered, this, [this]()
@@ -470,8 +580,14 @@ namespace GEE::Editor
 				Canvas->SetErrorText(Strings.Text("PreviewError"));
 				connect(&Timer, &QTimer::timeout, this, [this]()
 				{
-					const double Seconds = std::fmod(Start + static_cast<double>(Clock.elapsed()) / 1000., Document().DurationSeconds);
-					Cursor->setValue(qRound(Seconds * Cursor->maximum() / Document().DurationSeconds));
+					const double Seconds = Start + static_cast<double>(Clock.elapsed()) / 1000.;
+					if (!LoopPlayback->isChecked() && Seconds >= Document().DurationSeconds)
+					{
+						Stop();
+						SetTime(LastFrameTime());
+						return;
+					}
+					SetTime(std::fmod(Seconds, Document().DurationSeconds));
 				});
 				Pages->setCurrentIndex(0);
 			}
@@ -479,6 +595,30 @@ namespace GEE::Editor
 		protected:
 			bool eventFilter(QObject* Object, QEvent* Event) override
 			{
+				if (Session && !Timer.isActive() && !CompositionTarget && Event->type() == QEvent::KeyPress &&
+				    (Object == Cursor || Object == Rows || Object == Canvas || (Object == this && !focusWidget())))
+				{
+					const QKeyEvent* Input = static_cast<QKeyEvent*>(Event);
+					if (Input->modifiers() == Qt::NoModifier && (Input->key() == Qt::Key_Left || Input->key() == Qt::Key_Right))
+					{
+						Step(Input->key() == Qt::Key_Left ? -1 : 1);
+						return true;
+					}
+				}
+				if (Session && !BarDrag && Object == Cursor && Event->type() == QEvent::Wheel)
+				{
+					const QWheelEvent* Wheel = static_cast<QWheelEvent*>(Event);
+					if (Wheel->angleDelta().y() != 0)
+					{
+						Cursor->ZoomAt(Wheel->position().x(), Wheel->angleDelta().y());
+						Rows->viewport()->update();
+					}
+					return true;
+				}
+				if (Session && (BarDrag || Object == BarViewport) && HandleBarInput(Object, Event))
+				{
+					return true;
+				}
 				if (Object == Canvas && Event->type() == QEvent::Wheel && Zoom)
 				{
 					const int Delta = static_cast<QWheelEvent*>(Event)->angleDelta().y();
@@ -608,6 +748,9 @@ namespace GEE::Editor
 					UpdateLabels();
 					Inspect();
 				}
+				AssetKind->setItemText(0, Strings.Text("AllAssets"));
+				AssetKind->setItemText(1, Strings.Text("Image"));
+				AssetKind->setItemText(2, Strings.Text("Mesh"));
 				FilterPresets();
 				Canvas->SetErrorText(Strings.Text("PreviewError"));
 				if (!StatusKey.isEmpty() && !statusBar()->currentMessage().isEmpty())
@@ -656,7 +799,20 @@ namespace GEE::Editor
 				Project->addLayout(Files);
 				connect(Load, &QPushButton::clicked, this, &FEditor::Open);
 				connect(Write, &QPushButton::clicked, this, [this]() { Save(false); });
-				Project->addStretch();
+				QHBoxLayout* Filters = new QHBoxLayout;
+				AssetSearch->setObjectName("AssetSearch");
+				AssetKind->setObjectName("AssetKind");
+				AssetKind->addItems({Strings.Text("AllAssets"), Strings.Text("Image"), Strings.Text("Mesh")});
+				Filters->addWidget(BindText(AssetSearch, "AssetSearch", "placeholderText"), 1);
+				Filters->addWidget(AssetKind);
+				Project->addLayout(Filters);
+				Assets->setObjectName("Assets");
+				Assets->setDragDropMode(QAbstractItemView::DragOnly);
+				Assets->setSupportedDragActions(Qt::CopyAction);
+				Assets->setMinimumHeight(Assets->fontMetrics().height() * 3);
+				Project->addWidget(BindText(Assets, "AssetDropHint", "toolTip"), 1);
+				connect(AssetSearch, &QLineEdit::textChanged, this, &FEditor::FilterAssets);
+				connect(AssetKind, &QComboBox::currentIndexChanged, this, &FEditor::FilterAssets);
 				QVBoxLayout* Library = new QVBoxLayout(Panel("Library", Qt::LeftDockWidgetArea, 220));
 				Search->setObjectName("PresetSearch");
 				Library->addWidget(BindText(Search, "Search", "placeholderText"));
@@ -729,6 +885,35 @@ namespace GEE::Editor
 				});
 				List->addStretch();
 				Library->addWidget(BindText(new QLabel, "PresetHint"));
+			}
+
+			void FilterAssets()
+			{
+				const int Kind = AssetKind->currentIndex();
+				for (int Index = 0; Index < Assets->count(); ++Index)
+				{
+					QListWidgetItem* Item = Assets->item(Index);
+					Item->setHidden((Kind && Item->data(Qt::UserRole + 1).toInt() != Kind) ||
+					    !Item->text().contains(AssetSearch->text(), Qt::CaseInsensitive));
+				}
+			}
+
+			void RefreshAssets()
+			{
+				// 取込・Undo・Redo は末尾に追加・削除する。作品の切替時は LoadAssets で一覧を消す。
+				if (static_cast<std::size_t>(Assets->count()) == Document().Assets.size())
+				{
+					return;
+				}
+				Assets->clear();
+				for (const FEffectAsset& Asset : Document().Assets)
+				{
+					QListWidgetItem* Item = new QListWidgetItem(QString::fromStdString(Asset.Name), Assets);
+					Item->setData(Qt::UserRole, QString::fromStdString(Asset.AssetId.Value));
+					Item->setData(Qt::UserRole + 1, Asset.Kind == EAssetKind::Image ? 1 : 2);
+					Item->setToolTip(QString::fromStdString(Asset.Name + "\n" + Asset.RelativePath).toHtmlEscaped());
+				}
+				FilterAssets();
 			}
 
 			void FilterPresets()
@@ -871,6 +1056,13 @@ namespace GEE::Editor
 				Tools->addWidget(Nodes);
 				Form->addRow(Tools);
 				connect(Nodes, &QPushButton::clicked, this, &FEditor::ShowNodes);
+				connect(Attribute, &QComboBox::currentIndexChanged, this, [this](int Index)
+				{
+					if (Index >= 0)
+					{
+						Curve->setEnabled(Attribute->itemData(Index, Qt::UserRole + 1).toBool());
+					}
+				});
 				connect(Curve, &QPushButton::clicked, this, [this]()
 				{
 					Stop();
@@ -881,7 +1073,7 @@ namespace GEE::Editor
 					if (Found != Items.end() && Found->bEditable)
 					{
 						const std::optional<FCommand> Command = EditCurve(this, Strings, Layer, *Found,
-						    Attribute->currentText(), Time(), Document().DurationSeconds);
+						    Attribute->currentText(), PositionSeconds, Document().DurationSeconds);
 						if (Command)
 						{
 							ApplyCommand(*Command);
@@ -985,6 +1177,7 @@ namespace GEE::Editor
 				const auto AssetRow = [&](QComboBox* Box, const char* Name, const char* Key)
 				{
 					Box->setObjectName(Name);
+					Box->setAcceptDrops(true);
 					Box->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
 					Form->addRow(BindText(new QLabel, Key), Box);
 					connect(Box, &QComboBox::activated, this, [this, Box](int Index)
@@ -1066,6 +1259,8 @@ namespace GEE::Editor
 				{
 					const bool bKeys = std::ranges::contains(Layer.Tracks, Id, &FEffectTrack::PropertyId);
 					Attribute->addItem((bKeys ? "◆ " : "") + Caption, QString(Id));
+					const bool bEditable = !bLocked && !std::ranges::contains(Session->Scope().Locks, FLock{Layer.LayerId, Id});
+					Attribute->setItemData(Attribute->count() - 1, bEditable, Qt::UserRole + 1);
 				};
 				AddTrack("surface.opacity", Strings.Text("Opacity"));
 				AddTrack("surface.emission", Strings.Text("Intensity"));
@@ -1162,7 +1357,7 @@ namespace GEE::Editor
 					}
 				}
 				Attribute->setCurrentIndex(std::max(0, Attribute->findData(Previous)));
-				Curve->setEnabled(!bLocked);
+				Curve->setEnabled(Attribute->currentData(Qt::UserRole + 1).toBool());
 				const FPlaneShape* Plane = std::get_if<FPlaneShape>(&Layer.Shape);
 				Details->setRowVisible(Facing, Plane != nullptr);
 				Facing->clear();
@@ -1293,6 +1488,8 @@ namespace GEE::Editor
 
 			void LoadAssets()
 			{
+				Assets->DragPrefix = QUuid::createUuid().toRfc4122();
+				Assets->clear();
 				Canvas->ClearAssets();
 				const std::expected<std::vector<FMissingAsset>, FDocumentError> Missing = Session->InspectAssets();
 				if (!Missing)
@@ -1391,6 +1588,32 @@ namespace GEE::Editor
 				ApplyCommand(FMove{Target(), static_cast<std::size_t>(Rows->currentRow() + Offset)});
 			}
 
+			void ListPropertyLocks()
+			{
+				PropertyLocks->clear();
+				const FScope Scope = Session->Scope();
+				const FEffectLayer& Layer = SelectedLayer();
+				for (const FProperty& Item : Properties(Layer, Scope))
+				{
+					const auto Field = Fields.find(Item.Id);
+					if (Field == Fields.end())
+					{
+						continue;
+					}
+					const QLabel* Label = qobject_cast<QLabel*>(Details->labelForField(Field->second));
+					const QString Caption = Label ? Label->text() : Field->second->property("text").toString();
+					QAction* Action = PropertyLocks->addAction(Caption);
+					Action->setObjectName(QString::fromStdString(Item.Id));
+					Action->setCheckable(true);
+					const FLock Lock{Layer.LayerId, Item.Id};
+					Action->setChecked(std::ranges::contains(Scope.Locks, Lock));
+					connect(Action, &QAction::triggered, this, [this, Lock](bool bOn)
+					{
+						Finish(Session->SetLock(Lock, bOn));
+					});
+				}
+			}
+
 			void BuildMultiple()
 			{
 				QScrollArea* Scroll = new QScrollArea;
@@ -1460,7 +1683,12 @@ namespace GEE::Editor
 						}
 						Shared = Value;
 					}
-					Row.Field->setEnabled(!bLocked);
+					const FScope Scope = Session->Scope();
+					const bool bProtected = std::ranges::any_of(Scope.Locks, [&](const FLock& Lock)
+					{
+						return Lock.Property == Row.Id && std::ranges::contains(Scope.Selection, Lock.Target);
+					});
+					Row.Field->setEnabled(!bLocked && !bProtected);
 					Row.Field->setText(Shared ? QString::number(*Shared, 'g', 15) : QString());
 				}
 			}
@@ -1489,6 +1717,21 @@ namespace GEE::Editor
 				Form->addRow(BindText(new QLabel, "Layer"), Name);
 				Form->addRow(BindText(Visible, "Visible"), BindText(Locked, "Lock"));
 				BuildDetails(Form);
+				// 既存の設定欄を辞書のIDで引き、言語切替後も同じ項目を保護する。
+				Fields = {{"name", Name}, {"visible", Visible}, {"emit.count", Count},
+				    {"transform.scale.x", ScaleX}, {"transform.scale.y", ScaleY}, {"transform.scale.z", ScaleZ},
+				    {"surface.emission", Intensity}, {"surface.color.r", Red}, {"surface.color.g", Green},
+				    {"surface.color.b", Blue}, {"surface.blend", Blend}, {"shape.facing", Facing},
+				    {"surface.image", Image}, {"surface.mask", Mask}, {"surface.dissolve.noise", Noise},
+				    {"surface.sheet.loop", LoopSheet}, {"shape.asset", Mesh}, {"shape.source.points", PathButton}};
+				for (const FNumber& Row : Numbers)
+				{
+					Fields.emplace(Row.Id, Row.Field);
+				}
+				for (QComboBox* Box : Choices)
+				{
+					Fields.emplace(Box->objectName().toStdString(), Box);
+				}
 				for (QDoubleSpinBox* Field : {ScaleX, ScaleY, ScaleZ})
 				{
 					Field->setDecimals(6);
@@ -1623,6 +1866,206 @@ namespace GEE::Editor
 					ApplyCommand(FSet{Target(), Property, "ratio", Value});
 				});
 			}
+			static void SetBar(QTableWidgetItem* Bar, const FEffectLayer& Layer, double Duration)
+			{
+				Bar->setData(Qt::UserRole, Layer.StartTimeSeconds / Duration);
+				Bar->setData(Qt::UserRole + 1, Layer.EndTimeSeconds / Duration);
+				QVariantList Keys;
+				for (const FEffectTrack& Track : Layer.Tracks)
+				{
+					if (Track.TimeAxis == ETimeAxis::Seconds)
+					{
+						for (const FEffectKey& Key : Track.Keys)
+						{
+							Keys.append(Key.Time / Duration);
+						}
+					}
+				}
+				Bar->setData(Qt::UserRole + 3, Keys);
+				if (const FRateEmission* Rate = std::get_if<FRateEmission>(&Layer.Emission); Rate && Rate->ParticlesPerSecond > 0)
+				{
+					// 細線は停止後に残る可能性のある最長寿命の範囲。
+					Bar->setData(Qt::UserRole + 4, std::min(1., (Layer.EndTimeSeconds + Rate->LifeSeconds[1]) / Duration));
+				}
+			}
+
+			double SnapToKey(double Seconds) const
+			{
+				double Nearest = Seconds;
+				std::int64_t Distance = std::numeric_limits<std::int64_t>::max();
+				for (const FLayerId& Id : Session->Scope().Selection)
+				{
+					const auto Layer = std::ranges::find(Document().Layers, Id, &FEffectLayer::LayerId);
+					for (const FEffectTrack& Track : Layer->Tracks)
+					{
+						if (Track.TimeAxis != ETimeAxis::Seconds)
+						{
+							continue;
+						}
+						for (const FEffectKey& Key : Track.Keys)
+						{
+							const std::int64_t Delta = std::abs(Ticks(Key.Time) - Ticks(Seconds));
+							if (Delta < Distance || (Delta == Distance && Key.Time < Nearest))
+							{
+								Nearest = Key.Time;
+								Distance = Delta;
+							}
+						}
+					}
+				}
+				return Nearest;
+			}
+
+			struct FBarDrag
+			{
+				int Row;
+				double Origin;
+				double SecondsPerPixel;
+				bool bStart;
+				bool bEnd;
+			};
+
+			bool BeginBarDrag(const QMouseEvent& Mouse)
+			{
+				if (Mouse.button() != Qt::LeftButton || Mouse.modifiers() != Qt::NoModifier)
+				{
+					return false;
+				}
+				const QModelIndex Index = Rows->indexAt(Mouse.position().toPoint());
+				if (Index.column() != 1)
+				{
+					return false;
+				}
+				const QRect Rect = Rows->visualRect(Index);
+				const double X = Mouse.position().x() - Rect.left();
+				const int Width = std::max(1, Rect.width() - 1);
+				const double Left = Cursor->Display(Index.data(Qt::UserRole).toDouble()) * Width;
+				const double Right = Cursor->Display(Index.data(Qt::UserRole + 1).toDouble()) * Width;
+				if (X < Left || X > Right || std::abs(Mouse.position().y() - Rect.center().y()) > Rect.height() / 2 - 4)
+				{
+					return false;
+				}
+				Stop();
+				Rows->setFocus(Qt::MouseFocusReason);
+				Rows->setCurrentCell(Index.row(), 0, QItemSelectionModel::ClearAndSelect | QItemSelectionModel::Rows);
+				if (!Session->BeginDrag())
+				{
+					return false;
+				}
+				// 短い区間にも中央の移動領域を残す。
+				const double Handle = std::min(5., (Right - Left) / 3.);
+				BarDrag = FBarDrag{Index.row(), Mouse.position().x(), Cursor->Duration * Cursor->Span / Width,
+				                   Right - X > Handle, X - Left > Handle};
+				return true;
+			}
+
+			bool UpdateBarDrag(double X)
+			{
+				const FEffectLayer& Layer = Document().Layers[static_cast<std::size_t>(BarDrag->Row)];
+				const double Delta = (X - BarDrag->Origin) * BarDrag->SecondsPerPixel;
+				std::vector<FCommand> Commands;
+				if (BarDrag->bStart)
+				{
+					Commands.emplace_back(FSet{Layer.LayerId, "start", "s", Layer.StartTimeSeconds + Delta});
+				}
+				if (BarDrag->bEnd)
+				{
+					Commands.emplace_back(FSet{Layer.LayerId, "end", "s", Layer.EndTimeSeconds + Delta});
+				}
+				if (BarDrag->bStart && BarDrag->bEnd && !Layer.Tracks.empty())
+				{
+					const std::vector<FProperty> TrackFields = Properties(Layer, Session->Scope());
+					for (const FEffectTrack& Track : Layer.Tracks)
+					{
+						if (Track.TimeAxis == ETimeAxis::Seconds)
+						{
+							const auto Field = std::ranges::find(TrackFields, Track.PropertyId, &FProperty::Id);
+							if (Field == TrackFields.end())
+							{
+								return false;
+							}
+							for (FEffectKey Key : Track.Keys)
+							{
+								Key.Time += Delta;
+								Commands.emplace_back(FPutKey{Layer.LayerId, Track.PropertyId, std::string(Field->Unit),
+								                              Track.TimeAxis, std::move(Key)});
+							}
+						}
+					}
+				}
+				return Session->UpdateDrag(Commands).has_value();
+			}
+
+			bool HandleBarInput(QObject* Object, QEvent* Event)
+			{
+				if (!BarDrag)
+				{
+					return Event->type() == QEvent::MouseButtonPress && BeginBarDrag(*static_cast<QMouseEvent*>(Event));
+				}
+				if (!Session->Candidate(true))
+				{
+					// 履歴や選択の変更で仮操作が失効した。更新中の画面を再構築しない。
+					BarDrag.reset();
+					return false;
+				}
+				if (Event->type() == QEvent::WindowDeactivate ||
+				    (Object == BarViewport && (Event->type() == QEvent::UngrabMouse || Event->type() == QEvent::Hide)) ||
+				    (Event->type() == QEvent::KeyPress && static_cast<QKeyEvent*>(Event)->key() == Qt::Key_Escape))
+				{
+					BarDrag.reset();
+					Session->CancelDrag();
+					Refresh();
+					return Event->type() == QEvent::KeyPress;
+				}
+				if (Object != BarViewport || (Event->type() != QEvent::MouseMove && Event->type() != QEvent::MouseButtonRelease))
+				{
+					return false;
+				}
+				const QMouseEvent* Mouse = static_cast<QMouseEvent*>(Event);
+				if (Event->type() == QEvent::MouseButtonRelease)
+				{
+					if (Mouse->button() != Qt::LeftButton)
+					{
+						return false;
+					}
+					const bool bMoved = Mouse->position().x() != BarDrag->Origin;
+					const bool bValid = bMoved && UpdateBarDrag(Mouse->position().x());
+					BarDrag.reset();
+					if (bValid)
+					{
+						Finish(Session->CommitDrag());
+					}
+					else
+					{
+						Session->CancelDrag();
+						Refresh();
+						if (bMoved)
+						{
+							Status("EditError");
+						}
+					}
+					return true;
+				}
+				if (UpdateBarDrag(Mouse->position().x()))
+				{
+					const std::expected<FEffectDocument, FValidationError> Preview = Session->Preview(true);
+					if (Preview)
+					{
+						SetBar(Rows->item(BarDrag->Row, 1), Preview->Layers[static_cast<std::size_t>(BarDrag->Row)], Preview->DurationSeconds);
+						Canvas->SetDocument(*Preview);
+						Seek();
+					}
+				}
+				else
+				{
+					SetBar(Rows->item(BarDrag->Row, 1), Document().Layers[static_cast<std::size_t>(BarDrag->Row)],
+					       Document().DurationSeconds);
+					ShowDocument();
+					Status("EditError");
+				}
+				return true;
+			}
+
 			void BuildTimeline()
 			{
 				QVBoxLayout* Layout = new QVBoxLayout(Panel("Timeline", Qt::BottomDockWidgetArea, 400));
@@ -1655,8 +2098,15 @@ namespace GEE::Editor
 				Rows->setSelectionMode(QAbstractItemView::ExtendedSelection);
 				Rows->setEditTriggers(QAbstractItemView::NoEditTriggers);
 				Rows->setShowGrid(false);
-				Bars = new FBar(Rows);
-				Rows->setItemDelegateForColumn(1, Bars);
+				Rows->setItemDelegateForColumn(1, new FBar(Rows, *Cursor));
+				BarViewport = Rows->viewport();
+				Snap = BindText(View->addAction(QString()), "Snap");
+				Snap->setObjectName("Snap");
+				Snap->setCheckable(true);
+				Cursor->Scrub = [this](double Seconds)
+				{
+					SetTime(Snap->isChecked() ? SnapToKey(Seconds) : Seconds);
+				};
 				connect(Rows, &QTableWidget::itemSelectionChanged, this, [this]()
 				{
 					std::vector<FLayerId> Targets;
@@ -1683,7 +2133,10 @@ namespace GEE::Editor
 						ShowDocument();
 					}
 				});
-				connect(Cursor, &QSlider::valueChanged, this, [this]() { Seek(); });
+				connect(Cursor, &QSlider::valueChanged, this, [this](int Value)
+				{
+					SetTime(Document().DurationSeconds * Value / Cursor->maximum());
+				});
 				connect(Cursor, &QSlider::sliderPressed, this, &FEditor::Stop);
 			}
 
@@ -1762,6 +2215,7 @@ namespace GEE::Editor
 
 			void Refresh()
 			{
+				RefreshAssets();
 				const QSignalBlocker Block(Rows);
 				const FEffectDocument& Doc = Document();
 				const QString Label = QString::fromStdString(Doc.Name);
@@ -1787,26 +2241,8 @@ namespace GEE::Editor
 					Item->setForeground(Tint);
 					Rows->setItem(Row, 0, Item);
 					QTableWidgetItem* Bar = new QTableWidgetItem;
-					Bar->setData(Qt::UserRole, Layer.StartTimeSeconds / Doc.DurationSeconds);
-					Bar->setData(Qt::UserRole + 1, Layer.EndTimeSeconds / Doc.DurationSeconds);
 					Bar->setData(Qt::UserRole + 2, Tint);
-					QVariantList Keys;
-					for (const FEffectTrack& Track : Layer.Tracks)
-					{
-						if (Track.TimeAxis == ETimeAxis::Seconds)
-						{
-							for (const FEffectKey& Key : Track.Keys)
-							{
-								Keys.append(Key.Time / Doc.DurationSeconds);
-							}
-						}
-					}
-					Bar->setData(Qt::UserRole + 3, Keys);
-					if (const FRateEmission* Rate = std::get_if<FRateEmission>(&Layer.Emission); Rate && Rate->ParticlesPerSecond > 0)
-					{
-						// 細線は停止後に残る可能性のある最長寿命の範囲。
-						Bar->setData(Qt::UserRole + 4, std::min(1., (Layer.EndTimeSeconds + Rate->LifeSeconds[1]) / Doc.DurationSeconds));
-					}
+					SetBar(Bar, Layer, Doc.DurationSeconds);
 					Rows->setItem(Row, 1, Bar);
 					if (std::ranges::contains(Scope.Selection, Layer.LayerId))
 					{
@@ -1836,6 +2272,7 @@ namespace GEE::Editor
 					return Lock.Property.empty() && std::ranges::contains(Scope.Selection, Lock.Target);
 				});
 				ControlPages->setCurrentIndex(bMultiple ? 2 : bSelected ? 1 : 0);
+				PropertyLocks->setEnabled(bSelected && !bMultiple && !bLocked);
 				Duplicate->setEnabled(bSelected);
 				Remove->setEnabled(bSelected && !bLocked);
 				Up->setEnabled(!bMultiple && bSelected && !bLocked && Rows->currentRow() > 0);
@@ -1875,6 +2312,19 @@ namespace GEE::Editor
 				Set(Red, Layer ? Layer->Surface.Color[0] : 0, Layer && !bLocked);
 				Set(Green, Layer ? Layer->Surface.Color[1] : 0, Layer && !bLocked);
 				Set(Blue, Layer ? Layer->Surface.Color[2] : 0, Layer && !bLocked);
+				if (Layer)
+				{
+					for (const FLock& Lock : Scope.Locks)
+					{
+						if (Lock.Target == Layer->LayerId && Fields.contains(Lock.Property))
+						{
+							Fields.at(Lock.Property)->setEnabled(false);
+						}
+					}
+					Import->setEnabled(Image->isEnabled());
+					ImportMask->setEnabled(Mask->isEnabled());
+					ImportNoise->setEnabled(Noise->isEnabled());
+				}
 				UpdateProposal();
 			}
 
@@ -2201,26 +2651,38 @@ namespace GEE::Editor
 				Seek();
 			}
 
-			double Time() const
+			double LastFrameTime() const
 			{
-				return std::min(std::max(0., Document().DurationSeconds - 1e-9),
-				                Document().DurationSeconds * Cursor->value() / Cursor->maximum());
+				const double Fps = Document().FramesPerSecond;
+				// 秒数と fps の積の丸め誤差で終端と同じコマを含めない。
+				const double Frame = std::floor(Document().DurationSeconds * Fps);
+				return Ticks(Frame / Fps) >= Ticks(Document().DurationSeconds) ? (Frame - 1.) / Fps : Frame / Fps;
+			}
+
+			void SetTime(double Seconds)
+			{
+				// スライダーの表示分解能によってコマ送りの時刻を丸めない。
+				PositionSeconds = std::clamp(Seconds, 0., std::max(0., Document().DurationSeconds - 1e-9));
+				const QSignalBlocker Block(Cursor);
+				Cursor->setValue(qRound(PositionSeconds / Document().DurationSeconds * Cursor->maximum()));
+				Seek();
 			}
 
 			void Seek()
 			{
-				Bars->Progress = static_cast<double>(Cursor->value()) / Cursor->maximum();
+				Cursor->Progress = PositionSeconds / Document().DurationSeconds;
+				Cursor->update();
 				Rows->viewport()->update();
-				Stamp->setText(QString("  %1 s    /    %2 s").arg(Time(), 0, 'f', 3).arg(Document().DurationSeconds));
-				Canvas->Seek(Time());
+				Stamp->setText(QString("  %1 s    /    %2 s").arg(PositionSeconds, 0, 'f', 3).arg(Document().DurationSeconds));
+				Canvas->Seek(PositionSeconds);
 			}
 
 			void Step(int Delta)
 			{
 				Stop();
-				const double Frames = Document().DurationSeconds * Document().FramesPerSecond;
-				const double Position = std::clamp((std::round(Time() * Document().FramesPerSecond) + Delta) / Frames, 0., 1.);
-				Cursor->setValue(qRound(Position * Cursor->maximum()));
+				const double Fps = Document().FramesPerSecond;
+				const double Frame = std::round(std::min(PositionSeconds, LastFrameTime()) * Fps);
+				SetTime(std::min((Frame + Delta) / Fps, LastFrameTime()));
 			}
 
 			void UpdatePlay()
@@ -2242,7 +2704,7 @@ namespace GEE::Editor
 					Stop();
 					return;
 				}
-				Start = Time();
+				Start = PositionSeconds;
 				Clock.start();
 				Timer.start(16);
 				UpdatePlay();
@@ -2281,6 +2743,26 @@ namespace GEE::Editor
 					bNeedsPath = false;
 					LoadAssets();
 					Remember(Path);
+				}
+				else if (!Session->MissingAssetsAtSave().empty())
+				{
+					// 上書きでは他の素材を再読込せず、保存時に判明した欠損だけを通知する。
+					QStringList Invalid;
+					for (const FMissingAsset& Missing : Session->MissingAssetsAtSave())
+					{
+						const auto Asset = std::ranges::find(Document().Assets, Missing.AssetId, &FEffectAsset::AssetId);
+						QStringList Users;
+						for (const FLayerId& Id : Missing.Layers)
+						{
+							const auto Layer = std::ranges::find(Document().Layers, Id, &FEffectLayer::LayerId);
+							Users.append(QString::fromStdString(Layer->Name) + " [" + QString::fromStdString(Id.Value) + "]");
+						}
+						Invalid.append(QString::fromStdString(Asset->RelativePath) + "  " + Users.join(", "));
+					}
+					QMessageBox Dialog(QMessageBox::Warning, Strings.Text("Save"),
+					    Strings.Text("InvalidAssets") + "\n" + Invalid.join("\n"), QMessageBox::Ok, this);
+					Dialog.setTextFormat(Qt::PlainText);
+					Dialog.exec();
 				}
 				Refresh();
 				Status("Saved");
@@ -2457,6 +2939,9 @@ namespace GEE::Editor
 					}
 				}
 				const QSignalBlocker Block(Cursor);
+				Cursor->Begin = 0;
+				Cursor->Span = 1;
+				PositionSeconds = 0.;
 				Cursor->setValue(0);
 				Refresh();
 			}
@@ -2518,6 +3003,8 @@ namespace GEE::Editor
 			QComboBox* EmissionMode = new QComboBox;
 			QPushButton* PathButton = new QPushButton;
 			QFormLayout* Details = nullptr;
+			std::map<std::string, QWidget*> Fields;
+			QMenu* PropertyLocks = nullptr;
 			QAction* Duplicate = nullptr;
 			QAction* Remove = nullptr;
 			QAction* Up = nullptr;
@@ -2527,10 +3014,11 @@ namespace GEE::Editor
 			QPushButton* Curve = new QPushButton;
 			QComboBox* Blend = new QComboBox;
 			QComboBox* Facing = new QComboBox;
-			QComboBox* Image = new QComboBox;
-			QComboBox* Mask = new QComboBox;
-			QComboBox* Noise = new QComboBox;
-			QComboBox* Mesh = new QComboBox;
+			FAssetList* Assets = new FAssetList;
+			QComboBox* Image = new FAssetSlot(*Assets);
+			QComboBox* Mask = new FAssetSlot(*Assets);
+			QComboBox* Noise = new FAssetSlot(*Assets);
+			QComboBox* Mesh = new FAssetSlot(*Assets);
 			QCheckBox* Sheet = new QCheckBox;
 			QCheckBox* LoopSheet = new QCheckBox;
 			QPushButton* ImportMask = new QPushButton;
@@ -2551,6 +3039,8 @@ namespace GEE::Editor
 			std::uint32_t OriginalCount = 0;
 			QString StatusKey;
 			QLabel* Metadata = new QLabel;
+			QLineEdit* AssetSearch = new QLineEdit;
+			QComboBox* AssetKind = new QComboBox;
 			QLineEdit* Search = new QLineEdit;
 			QList<QPushButton*> PresetButtons;
 			QPushButton* Compare = new QPushButton;
@@ -2570,6 +3060,7 @@ namespace GEE::Editor
 			std::string Request;
 			QMenu* View = nullptr;
 			QAction* Play = nullptr;
+			QAction* LoopPlayback = nullptr;
 			FComposition* Canvas = new FComposition;
 			QRadioButton* Perspective = new QRadioButton;
 			QLabel* Title = new QLabel;
@@ -2590,12 +3081,15 @@ namespace GEE::Editor
 			QPushButton* Accept = new QPushButton;
 			QPushButton* Discard = new QPushButton;
 			QTableWidget* Rows = new QTableWidget;
-			FBar* Bars = nullptr;
+			QAction* Snap = nullptr;
+			QWidget* BarViewport = nullptr;
+			std::optional<FBarDrag> BarDrag;
 			FTimeRuler* Cursor = new FTimeRuler;
 			QLabel* Stamp = new QLabel;
 			QTimer Timer;
 			QElapsedTimer Clock;
 			double Start = 0;
+			double PositionSeconds = 0;
 		};
 	}
 	int Run()

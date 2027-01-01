@@ -2,6 +2,7 @@
 #include <QAction>
 #include <QApplication>
 #include <QCheckBox>
+#include <QComboBox>
 #include <QDateTime>
 #include <QDir>
 #include <QFileDialog>
@@ -124,6 +125,104 @@ namespace GEE::Editor
 		QJsonObject Proposal(const QJsonObject& Request, const QJsonArray& Operations)
 		{
 			return {{"version", 1}, {"requestId", Request.value("requestId")}, {"operations", Operations}};
+		}
+
+		// 読込時には正常でも、依頼開始前に破損した素材を新しい参照に使わせない。
+		int TestNewReferences(QMainWindow& Window, FHost& Host, const QString& Directory, const QString& ImagePath)
+		{
+			QTableWidget* Rows = Window.findChild<QTableWidget*>();
+			Rows->setCurrentCell(1, 0);
+			Window.findChild<QCheckBox*>("Lock")->click();
+			const QString Input = Directory + "/input.obj";
+			QFile File(Input);
+			const QByteArray Triangle = "v 0 0 0\nv 1 0 0\nv 0 1 0\nvt 0 0\nvt 1 0\nvt 0 1\nf 1/1 2/2 3/3\n";
+			if (!File.open(QIODevice::WriteOnly) || File.write(Triangle) != Triangle.size())
+			{
+				return 205;
+			}
+			File.close();
+			const auto Import = [&]()
+			{
+				QTimer::singleShot(0, &Window, [Input]()
+				{
+					if (QFileDialog* Dialog = qobject_cast<QFileDialog*>(QApplication::activeModalWidget()))
+					{
+						Dialog->selectFile(Input);
+						static_cast<QDialog*>(Dialog)->accept();
+					}
+				});
+				Window.findChild<QPushButton*>("ImportMesh")->click();
+				return Window.findChild<QComboBox*>("Mesh")->currentData().toString();
+			};
+			const QString Mesh = Import();
+			const QString Other = Import();
+			if (Mesh.isEmpty() || Other.isEmpty() || Mesh == Other)
+			{
+				return 206;
+			}
+			const auto Corrupt = [](const QString& Path)
+			{
+				QFile Broken(Path);
+				return Broken.open(QIODevice::WriteOnly) && Broken.write("broken") == 6;
+			};
+			const QString MeshPath = Directory + "/assets/" + Mesh + ".obj";
+			if (!Corrupt(MeshPath))
+			{
+				return 207;
+			}
+			const QJsonObject Request = Host.Call("gee_begin", {{"mode", "edit"}});
+			const QJsonValue Target = Request.value("targets").toArray().at(0).toObject().value("id");
+			const QJsonObject Assign{{"op", "set"}, {"target", Target}, {"property", "shape.asset"},
+			                         {"unit", "assetId"}, {"value", Mesh}};
+			QPushButton* Accept = Window.findChild<QPushButton*>("Accept");
+			if (Host.Call("gee_propose", Proposal(Request, {Assign})).value("code") != "missingAsset" || Accept->isEnabled())
+			{
+				return 208;
+			}
+
+			// 層を消して登録済みの素材を残し、空作品からの提案で確認する。
+			Rows->selectAll();
+			Window.findChild<QAction*>("Remove")->trigger();
+			if (Rows->rowCount() || !Corrupt(ImagePath))
+			{
+				return 209;
+			}
+			const auto Create = [&]() { return Host.Call("gee_begin", {{"mode", "create"}}); };
+			const QJsonObject First = Create();
+			const QJsonArray Examples = First.value("examples").toArray();
+			QJsonObject Layer = Examples.at(0).toObject();
+			QJsonObject Surface = Layer.value("surface").toObject();
+			Surface["mask"] = QFileInfo(ImagePath).completeBaseName();
+			Layer["surface"] = Surface;
+			const auto Submit = [&](const QJsonObject& Start)
+			{
+				const QJsonObject Good{{"op", "add"}, {"layer", Examples.at(1)}};
+				const QJsonObject Added{{"op", "add"}, {"layer", Layer}};
+				return Host.Call("gee_propose", Proposal(Start, {Good, Added}));
+			};
+			if (Submit(First).value("code") != "missingAsset" || Accept->isEnabled() ||
+			    !QFile::remove(ImagePath) || !QFile::copy(Directory + "/input.png", ImagePath))
+			{
+				return 210;
+			}
+			Layer["shape"] = QJsonObject{{"kind", "mesh"}, {"asset", Mesh}};
+			if (Submit(Create()).value("code") != "missingAsset" || Accept->isEnabled() ||
+			    !QFile::remove(MeshPath) || !QFile::copy(Input, MeshPath))
+			{
+				return 211;
+			}
+			if (Submit(Create()).value("status") != "pending" || !Accept->isEnabled() || Rows->rowCount())
+			{
+				return 212;
+			}
+			Window.findChild<QPushButton*>("Discard")->click();
+			// 一括削除と二つのメッシュ取込を戻し、後続のオフライン編集に引き継ぐ。
+			QAction* Undo = Window.findChild<QAction*>("Undo");
+			Undo->trigger();
+			Undo->trigger();
+			Undo->trigger();
+			Rows->setCurrentCell(0, 0);
+			return Rows->rowCount() == 3 ? 0 : 213;
 		}
 
 		// パレットだけが異なる同一サイズの PNG を作り、作品側のコピーを更新する。
@@ -302,7 +401,7 @@ namespace GEE::Editor
 			Rows->setCurrentCell(0, 0);
 			// 失敗ビットは応答時、採用時、表示復元、状態照合の順。
 			const int Failures = (!bStale ? 1 : 0) | (!bRejected ? 2 : 0) | (!bRestored ? 4 : 0) | (!bExpired ? 8 : 0);
-			return Failures ? 160 + Failures : 0;
+			return Failures ? 160 + Failures : TestNewReferences(Window, Host, Directory, Path);
 		}
 
 		// 固定応答の HTTP サーバー。実モデルの生成能力とは別に送信範囲と応答の適用先を検査する。
@@ -443,8 +542,23 @@ namespace GEE::Editor
 		{
 			return 146;
 		}
+		// 削除でもロックした操作の位置を示し、先行する別の層の変更を残さない。
+		const QJsonObject RemoveRing{{"op", "remove"}, {"target", Ring}};
+		const QJsonObject Rejected = Host.Call("gee_propose", Proposal(Begin(), {Edit, RemoveRing}));
+		if (Rejected.value("code") != "locked" || Rejected.value("operationIndex").toInt() != 1 ||
+		    Rejected.value("target") != Ring || Accept->isEnabled() || Count->value() != 24 || Rows->rowCount() != 3)
+		{
+			return 203;
+		}
 		Rows->clearSelection();
 		Rows->setCurrentCell(0, 0, QItemSelectionModel::ClearAndSelect | QItemSelectionModel::Rows);
+		const QJsonObject Parent{{"op", "set"}, {"target", Sparks}, {"property", "parent"},
+		                         {"unit", "layerId"}, {"value", "missing"}};
+		if (Host.Call("gee_propose", Proposal(Begin(), {Parent})).value("code") != "invalidReference" ||
+		    Accept->isEnabled() || Count->value() != 24)
+		{
+			return 204;
+		}
 		const QJsonObject Key{{"id", "extra"}, {"time", 0.2}, {"value", 0.5}, {"interpolation", "linear"}};
 		const QJsonObject Put{{"op", "putKey"}, {"target", Sparks}, {"property", "surface.opacity"},
 		                      {"axis", "life"}, {"unit", "ratio"}, {"key", Key}};

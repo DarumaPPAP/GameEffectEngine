@@ -1,4 +1,5 @@
 #include "Composition.h"
+#include "DocumentValidation.h"
 #include <QPainter>
 #include <QLineF>
 #include <QMouseEvent>
@@ -468,18 +469,15 @@ namespace GEE::Editor
 			}
 			Order.resize(End - Begin);
 			std::iota(Order.begin(), Order.end(), Begin);
-			if (bPerspective)
+			const auto Behind = [&](std::size_t A, std::size_t B)
 			{
-				const auto Behind = [&](std::size_t A, std::size_t B)
-				{
-					const double Left = Project(Frame[A])[2];
-					const double Right = Project(Frame[B])[2];
-					return Left == Right ? A < B : Left < Right;
-				};
-				if (!std::ranges::is_sorted(Order, Behind))
-				{
-					std::ranges::sort(Order, Behind);
-				}
+				const double Left = Project(Frame[A])[2];
+				const double Right = Project(Frame[B])[2];
+				return Left == Right ? A < B : Left < Right;
+			};
+			if (!std::ranges::is_sorted(Order, Behind))
+			{
+				std::ranges::sort(Order, Behind);
 			}
 			const FLayer& Layer = Compiled->Layers()[Index];
 			const bool bAdditive = Layer.Surface.Blend == Core::EBlendMode::Additive;
@@ -518,6 +516,14 @@ namespace GEE::Editor
 				const FElement& E = Frame[I];
 				const auto AppendInstance = [&](Rendering::FPreviewInstance Instance)
 				{
+					// 展開後の描画単位を全形状で数え、超過したフレームは提示しない。
+					if (Instances.size() >= PreviewCapacity)
+					{
+						bError = true;
+						Guides = {};
+						update();
+						return false;
+					}
 					if (Batches.empty() || Batches.back().bAdditive != bAdditive || Batches.back().ImageIndex != ImageIndex ||
 					    Batches.back().MeshIndex != MeshIndex || Batches.back().MaskIndex != MaskIndex || Batches.back().NoiseIndex != NoiseIndex)
 					{
@@ -529,7 +535,9 @@ namespace GEE::Editor
 					if (Surface.Sheet)
 					{
 						const Core::FSpriteSheet& Sheet = *Surface.Sheet;
-						const double FrameNumber = std::floor(E.AgeSeconds * Sheet.FramesPerSecond);
+						// 秒の丸めで整数境界の直前に戻らないよう、評価時の刻みに戻してから速度を掛ける。
+						const double AgeTicks = std::round(E.AgeSeconds * Core::TicksPerSecond);
+						const double FrameNumber = std::floor(AgeTicks * Sheet.FramesPerSecond / Core::TicksPerSecond);
 						const double Offset = Sheet.bLoop ? std::fmod(FrameNumber, Sheet.FrameCount) :
 						                      std::min(FrameNumber, double(Sheet.FrameCount - 1));
 						const std::uint64_t Cell = Sheet.StartFrameIndex + (std::isfinite(Offset) ? std::uint64_t(Offset) : 0);
@@ -543,6 +551,7 @@ namespace GEE::Editor
 					}
 					++Batches.back().Count;
 					Instances.push_back(Instance);
+					return true;
 				};
 				const std::array<float, 4> Color{float(E.Color[0] * E.Emission), float(E.Color[1] * E.Emission),
 				                                 float(E.Color[2] * E.Emission), float(E.Opacity)};
@@ -599,15 +608,11 @@ namespace GEE::Editor
 						const float Fade = Ribbon->Fade > 0 ? float((bHistory ? LengthRatio : 1 - LengthRatio) / Ribbon->Fade) : 1;
 						if (Span > 0 && PreviousW > FCamera::Near / FCamera::Distance && W > FCamera::Near / FCamera::Distance)
 						{
-							if (Instances.size() >= PreviewCapacity)
+							if (!AppendInstance({PreviousSection, Section, {-2, 0, PreviousW, float(W)}, Color,
+							                     {PreviousU, U, PreviousFade, Fade}}))
 							{
-								bError = true;
-								Guides = {};
-								update();
 								return;
 							}
-							AppendInstance({PreviousSection, Section, {-2, 0, PreviousW, float(W)}, Color,
-							                {PreviousU, U, PreviousFade, Fade}});
 						}
 						PreviousSection = Section;
 						PreviousW = float(W);
@@ -631,7 +636,10 @@ namespace GEE::Editor
 						Instance.YAndDepth[J] = float((-Axis[1] * Size * Unit + Pan.y() * W) * ToY);
 						Instance.Shape[J] = float(W);
 					}
-					AppendInstance(Instance);
+					if (!AppendInstance(Instance))
+					{
+						return;
+					}
 					continue;
 				}
 				const double Depth = FCamera::Distance - Position[2];
@@ -652,7 +660,7 @@ namespace GEE::Editor
 					const QPointF Origin = Center + Pan;
 					const QPointF U = X + Pan * Wx;
 					const QPointF V = Y + Pan * Wy;
-					AppendInstance({{float(Origin.x() * ToX), float(Origin.y() * ToY), float(U.x() * ToX), float(U.y() * ToY)},
+					return AppendInstance({{float(Origin.x() * ToX), float(Origin.y() * ToY), float(U.x() * ToX), float(U.y() * ToY)},
 					                     {float(V.x() * ToX), float(V.y() * ToY), float(Wx), float(Wy)}, Shape,
 					                     Color});
 				};
@@ -706,13 +714,6 @@ namespace GEE::Editor
 						const QPointF Mid = Start + Direction * ((From + To) * .5);
 						for (std::uint32_t Copy = 0; Copy < Line->Copies; ++Copy)
 						{
-							if (Instances.size() >= PreviewCapacity)
-							{
-								bError = true;
-								Guides = {};
-								update();
-								return;
-							}
 							QTransform Local = M;
 							Local.rotate(360. * Copy / Line->Copies);
 							Local.translate(Mid.x(), Mid.y());
@@ -728,7 +729,10 @@ namespace GEE::Editor
 							Y = QPointF(Local.m21(), Local.m22()) * HalfWidth;
 							Wx = Local.m13() * HalfLength;
 							Wy = Local.m23() * HalfWidth;
-							Append();
+							if (!Append())
+							{
+								return;
+							}
 						}
 					}
 					continue;
@@ -747,7 +751,7 @@ namespace GEE::Editor
 					else
 					{
 						Shape[0] = -1;
-						FVector V = WorldVector(E, E.Birth.Velocity);
+						FVector V = E.TravelDirection;
 						if (bPerspective)
 						{
 							V = Camera.Rotate(V);
@@ -765,7 +769,10 @@ namespace GEE::Editor
 				{
 					continue;
 				}
-				Append();
+				if (!Append())
+				{
+					return;
+				}
 			}
 			End = Begin;
 		}

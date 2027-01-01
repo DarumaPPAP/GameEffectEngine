@@ -4,6 +4,7 @@
 #include <QPolygon>
 #include <QSlider>
 #include <algorithm>
+#include <functional>
 
 namespace GEE::Editor
 {
@@ -13,6 +14,27 @@ namespace GEE::Editor
 	public:
 		/** 作品の長さは秒単位。 */
 		double Duration = 1;
+		double Progress = 0;
+		double Begin = 0;
+		double Span = 1;
+		/** 作品の先頭からの秒数を編集画面に渡す。 */
+		std::function<void(double)> Scrub;
+
+		/** 作品全体に対する比率を現在の表示範囲の座標へ変換する。 */
+		double Display(double Ratio) const
+		{
+			return (Ratio - Begin) / Span;
+		}
+
+		/** 目盛りとバーで同じ表示範囲を使い、ポインターの下の時刻を保つ。 */
+		void ZoomAt(double X, int Delta)
+		{
+			const double Anchor = std::clamp(X / std::max(1, width() - 1), 0., 1.);
+			const double Next = std::clamp(Span * (Delta > 0 ? .5 : 2.), 1. / 1024., 1.);
+			Begin = std::clamp(Begin + Anchor * (Span - Next), 0., 1. - Next);
+			Span = Next;
+			update();
+		}
 
 		FTimeRuler() : QSlider(Qt::Horizontal)
 		{
@@ -33,10 +55,10 @@ namespace GEE::Editor
 				if (I % (Width < 700 ? 10 : 5) == 0 && I < 50)
 				{
 					Painter.setPen(QColor("#bbc0ca"));
-					Painter.drawText(X + 4, 16, QString::number(Duration * I / 50., 'g', 4) + "s");
+					Painter.drawText(X + 4, 16, QString::number(Duration * (Begin + Span * I / 50.), 'g', 7) + "s");
 				}
 			}
-			const int X = qRound(static_cast<double>(value()) * Width / maximum());
+			const int X = qRound(Display(Progress) * Width);
 			Painter.setPen(Qt::NoPen);
 			Painter.setBrush(QColor("#5fc0ff"));
 			Painter.drawPolygon(QPolygon{QPoint(X - 6, 18), QPoint(X + 6, 18), QPoint(X + 6, 27),
@@ -56,7 +78,8 @@ namespace GEE::Editor
 		{
 			if (isSliderDown())
 			{
-				setValue(qRound(std::clamp(Event->position().x() / std::max(1, width() - 1), 0., 1.) * maximum()));
+				const double Ratio = std::clamp(Event->position().x() / std::max(1, width() - 1), 0., 1.);
+				Scrub(Duration * (Begin + Span * Ratio));
 			}
 		}
 
