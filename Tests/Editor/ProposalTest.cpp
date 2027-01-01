@@ -542,8 +542,23 @@ namespace GEE::Editor
 		{
 			return 146;
 		}
+		// 削除でもロックした操作の位置を示し、先行する別の層の変更を残さない。
+		const QJsonObject RemoveRing{{"op", "remove"}, {"target", Ring}};
+		const QJsonObject Rejected = Host.Call("gee_propose", Proposal(Begin(), {Edit, RemoveRing}));
+		if (Rejected.value("code") != "locked" || Rejected.value("operationIndex").toInt() != 1 ||
+		    Rejected.value("target") != Ring || Accept->isEnabled() || Count->value() != 24 || Rows->rowCount() != 3)
+		{
+			return 203;
+		}
 		Rows->clearSelection();
 		Rows->setCurrentCell(0, 0, QItemSelectionModel::ClearAndSelect | QItemSelectionModel::Rows);
+		const QJsonObject Parent{{"op", "set"}, {"target", Sparks}, {"property", "parent"},
+		                         {"unit", "layerId"}, {"value", "missing"}};
+		if (Host.Call("gee_propose", Proposal(Begin(), {Parent})).value("code") != "invalidReference" ||
+		    Accept->isEnabled() || Count->value() != 24)
+		{
+			return 204;
+		}
 		const QJsonObject Key{{"id", "extra"}, {"time", 0.2}, {"value", 0.5}, {"interpolation", "linear"}};
 		const QJsonObject Put{{"op", "putKey"}, {"target", Sparks}, {"property", "surface.opacity"},
 		                      {"axis", "life"}, {"unit", "ratio"}, {"key", Key}};
