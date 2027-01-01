@@ -81,6 +81,7 @@
   "Candidate": "Show proposal",
   "Difference": "Burst Count    %1 → %2",
   "Choose": "Select a burst layer",
+  "Snap": "Snap to timeline keys",
   "Timeline": "Timeline",
   "SaveNew": "Save to a new file",
   "Exists": "Choose a new file name for Save As.",

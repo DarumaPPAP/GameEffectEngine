@@ -28,6 +28,8 @@
 #include <QMenu>
 #include <QSettings>
 #include <QLineEdit>
+#include <QWheelEvent>
+#include <cmath>
 #include <QInputMethodEvent>
 #include <QApplication>
 #include <QCheckBox>
@@ -42,6 +44,135 @@
 
 namespace GEE::Editor
 {
+	// 寿命比のキーを持つプリセットに作品秒のキーを追加して、両方を含む層を動かす。
+	static bool CheckTimeline(QMainWindow& Window, QTableWidget* Rows, QSlider* Seek, QAction* Undo, QCheckBox* Lock)
+	{
+		QAction* Snap = Window.findChild<QAction*>("Snap");
+		QComboBox* Attribute = Window.findChild<QComboBox*>("Attribute");
+		QPushButton* Curve = Window.findChild<QPushButton*>("Curve");
+		if (!Snap || !Attribute || !Curve)
+		{
+			return false;
+		}
+		const auto Scrub = [Seek](double Ratio)
+		{
+			const QPointF Point(Ratio * (Seek->width() - 1), 12.);
+			QMouseEvent Press(QEvent::MouseButtonPress, Point, Seek->mapToGlobal(Point),
+			                  Qt::LeftButton, Qt::LeftButton, Qt::NoModifier);
+			QMouseEvent Release(QEvent::MouseButtonRelease, Point, Seek->mapToGlobal(Point),
+			                    Qt::LeftButton, Qt::NoButton, Qt::NoModifier);
+			QApplication::sendEvent(Seek, &Press);
+			QApplication::sendEvent(Seek, &Release);
+		};
+		Snap->setChecked(true);
+		Scrub(.1);
+		if (Seek->value() != 1000)
+		{
+			return false;
+		}
+		Attribute->setCurrentIndex(Attribute->findData("transform.position.x"));
+		for (double Seconds : {.25, .75})
+		{
+			QTimer::singleShot(0, &Window, [Seconds]()
+			{
+				QWidget* Dialog = QApplication::activeModalWidget();
+				Dialog->findChild<QDoubleSpinBox*>("KeyTime")->setValue(Seconds);
+				Dialog->findChild<QPushButton*>("ApplyKey")->click();
+			});
+			Curve->click();
+		}
+		Scrub(.1);
+		if (Seek->value() != 500)
+		{
+			return false;
+		}
+		Snap->setChecked(false);
+		const auto Zoom = [Seek](int Delta)
+		{
+			const QPointF Point(.25 * (Seek->width() - 1), 12.);
+			QWheelEvent Event(Point, Seek->mapToGlobal(Point), QPoint(), QPoint(0, Delta), Qt::NoButton,
+			                  Qt::NoModifier, Qt::NoScrollPhase, false);
+			QApplication::sendEvent(Seek, &Event);
+		};
+		Zoom(120);
+		Scrub(.25);
+		if (Seek->value() != 2500)
+		{
+			return false;
+		}
+		Scrub(.5);
+		if (Seek->value() != 3750)
+		{
+			return false;
+		}
+		Zoom(-120);
+		const auto Drag = [Rows](double From, double To, bool bCancel)
+		{
+			const QRect Cell = Rows->visualRect(Rows->model()->index(0, 1));
+			const auto Send = [Rows, Cell](QEvent::Type Type, double Ratio)
+			{
+				const QPointF Point(Cell.left() + (Cell.width() - 1) * Ratio, Cell.center().y());
+				QMouseEvent Mouse(Type, Point, Rows->viewport()->mapToGlobal(Point),
+				                  Type == QEvent::MouseMove ? Qt::NoButton : Qt::LeftButton,
+				                  Type == QEvent::MouseButtonRelease ? Qt::NoButton : Qt::LeftButton, Qt::NoModifier);
+				QApplication::sendEvent(Rows->viewport(), &Mouse);
+			};
+			Send(QEvent::MouseButtonPress, From);
+			Send(QEvent::MouseMove, To);
+			if (bCancel)
+			{
+				QKeyEvent Escape(QEvent::KeyPress, Qt::Key_Escape, Qt::NoModifier);
+				QApplication::sendEvent(Rows, &Escape);
+			}
+			else
+			{
+				Send(QEvent::MouseButtonRelease, To);
+			}
+		};
+		const auto Matches = [Rows](double Start, double End, double First, double Last)
+		{
+			const QTableWidgetItem* Bar = Rows->item(0, 1);
+			if (!Bar)
+			{
+				return false;
+			}
+			const QVariantList Keys = Bar->data(Qt::UserRole + 3).toList();
+			return Keys.size() == 2 && std::abs(Keys.front().toDouble() - First) < 1e-8 &&
+			       std::abs(Keys.back().toDouble() - Last) < 1e-8 &&
+			       std::abs(Bar->data(Qt::UserRole).toDouble() - Start) < 1e-8 &&
+			       std::abs(Bar->data(Qt::UserRole + 1).toDouble() - End) < 1e-8;
+		};
+		Drag(.1, .2, true);
+		Drag(.1, .05, false);
+		Lock->click();
+		Drag(.1, .2, false);
+		Lock->click();
+		if (!Matches(0., .2, .05, .15))
+		{
+			return false;
+		}
+		Drag(.1, .2, false);
+		if (!Matches(.1, .3, .15, .25))
+		{
+			return false;
+		}
+		Drag(.101, .126, false);
+		if (!Matches(.125, .3, .15, .25))
+		{
+			return false;
+		}
+		Undo->trigger();
+		Undo->trigger();
+		if (!Matches(0., .2, .05, .15))
+		{
+			return false;
+		}
+		Undo->trigger();
+		Undo->trigger();
+		Seek->setValue(0);
+		return Rows->item(0, 1)->data(Qt::UserRole + 3).toList().empty();
+	}
+
 	int RunProposalTest(QMainWindow& Window, const QString& Directory, const std::function<QImage()>& Read);
 
 	// CIで実際の入力部品を操作し、単体テストでは見えない接続ミスを検出する。
@@ -1114,6 +1245,10 @@ namespace GEE::Editor
 			if (Rows->rowCount() != 1)
 			{
 				return 25;
+			}
+			if (Preset == Presets.front() && !CheckTimeline(Window, Rows, Seek, Undo, Lock))
+			{
+				return 226;
 			}
 			Undo->trigger();
 			if (Rows->rowCount() != 0)

@@ -21,6 +21,7 @@
 #include <QStackedWidget>
 #include "Localization.h"
 #include "TimeRuler.h"
+#include <QMouseEvent>
 #include <QActionGroup>
 #include <QInputMethodEvent>
 #include <QItemSelectionModel>
@@ -241,15 +242,19 @@ namespace GEE::Editor
 		class FBar final : public QStyledItemDelegate
 		{
 		public:
-			using QStyledItemDelegate::QStyledItemDelegate;
-			double Progress = 0;
+			FBar(QObject* Parent, const FTimeRuler& InRuler) : QStyledItemDelegate(Parent), Ruler(InRuler)
+			{
+			}
+
+		private:
+			const FTimeRuler& Ruler;
 
 			void paint(QPainter* Painter, const QStyleOptionViewItem& Option,
 			           const QModelIndex& Index) const override
 			{
 				const QRect R = Option.rect;
 				const int X = R.left();
-				const int W = R.width();
+				const int W = R.width() - 1;
 				Painter->save();
 				Painter->setClipRect(R);
 				Painter->fillRect(R, QColor(Option.state.testFlag(QStyle::State_Selected) ? "#242e39" : "#1c1d21"));
@@ -257,10 +262,10 @@ namespace GEE::Editor
 				{
 					Painter->fillRect(X + W * I / 10, R.top(), 1, R.height(), QColor("#35363b"));
 				}
-				const int Start = qRound(Index.data(Qt::UserRole).toDouble() * W);
-				const int End = qRound(Index.data(Qt::UserRole + 1).toDouble() * W);
+				const int Start = qRound(Ruler.Display(Index.data(Qt::UserRole).toDouble()) * W);
+				const int End = qRound(Ruler.Display(Index.data(Qt::UserRole + 1).toDouble()) * W);
 				const QColor Color = Index.data(Qt::UserRole + 2).value<QColor>();
-				const int Tail = qRound(Index.data(Qt::UserRole + 4).toDouble() * W);
+				const int Tail = qRound(Ruler.Display(Index.data(Qt::UserRole + 4).toDouble()) * W);
 				if (Tail > End)
 				{
 					Painter->fillRect(X + End, R.center().y() - 2, Tail - End, 4, Color.darker(190));
@@ -272,11 +277,11 @@ namespace GEE::Editor
 				Painter->setBrush(QColor("#edf1f5"));
 				for (const QVariant& Key : Keys)
 				{
-					const int K = X + qRound(Key.toDouble() * (W - 1));
+					const int K = X + qRound(Ruler.Display(Key.toDouble()) * W);
 					const int Y = R.center().y();
 					Painter->drawPolygon(QPolygon{QPoint(K, Y - 5), QPoint(K + 5, Y), QPoint(K, Y + 5), QPoint(K - 5, Y)});
 				}
-				Painter->fillRect(X + qRound(Progress * (W - 1)), R.top(), 2, R.height(), QColor("#5fc0ff"));
+				Painter->fillRect(X + qRound(Ruler.Display(Ruler.Progress) * W), R.top(), 2, R.height(), QColor("#5fc0ff"));
 				Painter->restore();
 			}
 		};
@@ -499,6 +504,20 @@ namespace GEE::Editor
 						Step(Input->key() == Qt::Key_Left ? -1 : 1);
 						return true;
 					}
+				}
+				if (Session && !BarDrag && Object == Cursor && Event->type() == QEvent::Wheel)
+				{
+					const QWheelEvent* Wheel = static_cast<QWheelEvent*>(Event);
+					if (Wheel->angleDelta().y() != 0)
+					{
+						Cursor->ZoomAt(Wheel->position().x(), Wheel->angleDelta().y());
+						Rows->viewport()->update();
+					}
+					return true;
+				}
+				if (Session && (BarDrag || Object == BarViewport) && HandleBarInput(Object, Event))
+				{
+					return true;
 				}
 				if (Object == Canvas && Event->type() == QEvent::Wheel && Zoom)
 				{
@@ -1644,6 +1663,206 @@ namespace GEE::Editor
 					ApplyCommand(FSet{Target(), Property, "ratio", Value});
 				});
 			}
+			static void SetBar(QTableWidgetItem* Bar, const FEffectLayer& Layer, double Duration)
+			{
+				Bar->setData(Qt::UserRole, Layer.StartTimeSeconds / Duration);
+				Bar->setData(Qt::UserRole + 1, Layer.EndTimeSeconds / Duration);
+				QVariantList Keys;
+				for (const FEffectTrack& Track : Layer.Tracks)
+				{
+					if (Track.TimeAxis == ETimeAxis::Seconds)
+					{
+						for (const FEffectKey& Key : Track.Keys)
+						{
+							Keys.append(Key.Time / Duration);
+						}
+					}
+				}
+				Bar->setData(Qt::UserRole + 3, Keys);
+				if (const FRateEmission* Rate = std::get_if<FRateEmission>(&Layer.Emission); Rate && Rate->ParticlesPerSecond > 0)
+				{
+					// 細線は停止後に残る可能性のある最長寿命の範囲。
+					Bar->setData(Qt::UserRole + 4, std::min(1., (Layer.EndTimeSeconds + Rate->LifeSeconds[1]) / Duration));
+				}
+			}
+
+			double SnapToKey(double Seconds) const
+			{
+				double Nearest = Seconds;
+				std::int64_t Distance = std::numeric_limits<std::int64_t>::max();
+				for (const FLayerId& Id : Session->Scope().Selection)
+				{
+					const auto Layer = std::ranges::find(Document().Layers, Id, &FEffectLayer::LayerId);
+					for (const FEffectTrack& Track : Layer->Tracks)
+					{
+						if (Track.TimeAxis != ETimeAxis::Seconds)
+						{
+							continue;
+						}
+						for (const FEffectKey& Key : Track.Keys)
+						{
+							const std::int64_t Delta = std::abs(Ticks(Key.Time) - Ticks(Seconds));
+							if (Delta < Distance || (Delta == Distance && Key.Time < Nearest))
+							{
+								Nearest = Key.Time;
+								Distance = Delta;
+							}
+						}
+					}
+				}
+				return Nearest;
+			}
+
+			struct FBarDrag
+			{
+				int Row;
+				double Origin;
+				double SecondsPerPixel;
+				bool bStart;
+				bool bEnd;
+			};
+
+			bool BeginBarDrag(const QMouseEvent& Mouse)
+			{
+				if (Mouse.button() != Qt::LeftButton || Mouse.modifiers() != Qt::NoModifier)
+				{
+					return false;
+				}
+				const QModelIndex Index = Rows->indexAt(Mouse.position().toPoint());
+				if (Index.column() != 1)
+				{
+					return false;
+				}
+				const QRect Rect = Rows->visualRect(Index);
+				const double X = Mouse.position().x() - Rect.left();
+				const int Width = std::max(1, Rect.width() - 1);
+				const double Left = Cursor->Display(Index.data(Qt::UserRole).toDouble()) * Width;
+				const double Right = Cursor->Display(Index.data(Qt::UserRole + 1).toDouble()) * Width;
+				if (X < Left || X > Right || std::abs(Mouse.position().y() - Rect.center().y()) > Rect.height() / 2 - 4)
+				{
+					return false;
+				}
+				Stop();
+				Rows->setFocus(Qt::MouseFocusReason);
+				Rows->setCurrentCell(Index.row(), 0, QItemSelectionModel::ClearAndSelect | QItemSelectionModel::Rows);
+				if (!Session->BeginDrag())
+				{
+					return false;
+				}
+				// 短い区間にも中央の移動領域を残す。
+				const double Handle = std::min(5., (Right - Left) / 3.);
+				BarDrag = FBarDrag{Index.row(), Mouse.position().x(), Cursor->Duration * Cursor->Span / Width,
+				                   Right - X > Handle, X - Left > Handle};
+				return true;
+			}
+
+			bool UpdateBarDrag(double X)
+			{
+				const FEffectLayer& Layer = Document().Layers[static_cast<std::size_t>(BarDrag->Row)];
+				const double Delta = (X - BarDrag->Origin) * BarDrag->SecondsPerPixel;
+				std::vector<FCommand> Commands;
+				if (BarDrag->bStart)
+				{
+					Commands.emplace_back(FSet{Layer.LayerId, "start", "s", Layer.StartTimeSeconds + Delta});
+				}
+				if (BarDrag->bEnd)
+				{
+					Commands.emplace_back(FSet{Layer.LayerId, "end", "s", Layer.EndTimeSeconds + Delta});
+				}
+				if (BarDrag->bStart && BarDrag->bEnd && !Layer.Tracks.empty())
+				{
+					const std::vector<FProperty> TrackFields = Properties(Layer, Session->Scope());
+					for (const FEffectTrack& Track : Layer.Tracks)
+					{
+						if (Track.TimeAxis == ETimeAxis::Seconds)
+						{
+							const auto Field = std::ranges::find(TrackFields, Track.PropertyId, &FProperty::Id);
+							if (Field == TrackFields.end())
+							{
+								return false;
+							}
+							for (FEffectKey Key : Track.Keys)
+							{
+								Key.Time += Delta;
+								Commands.emplace_back(FPutKey{Layer.LayerId, Track.PropertyId, std::string(Field->Unit),
+								                              Track.TimeAxis, std::move(Key)});
+							}
+						}
+					}
+				}
+				return Session->UpdateDrag(Commands).has_value();
+			}
+
+			bool HandleBarInput(QObject* Object, QEvent* Event)
+			{
+				if (!BarDrag)
+				{
+					return Event->type() == QEvent::MouseButtonPress && BeginBarDrag(*static_cast<QMouseEvent*>(Event));
+				}
+				if (!Session->Candidate(true))
+				{
+					// 履歴や選択の変更で仮操作が失効した。更新中の画面を再構築しない。
+					BarDrag.reset();
+					return false;
+				}
+				if (Event->type() == QEvent::WindowDeactivate ||
+				    (Object == BarViewport && (Event->type() == QEvent::UngrabMouse || Event->type() == QEvent::Hide)) ||
+				    (Event->type() == QEvent::KeyPress && static_cast<QKeyEvent*>(Event)->key() == Qt::Key_Escape))
+				{
+					BarDrag.reset();
+					Session->CancelDrag();
+					Refresh();
+					return Event->type() == QEvent::KeyPress;
+				}
+				if (Object != BarViewport || (Event->type() != QEvent::MouseMove && Event->type() != QEvent::MouseButtonRelease))
+				{
+					return false;
+				}
+				const QMouseEvent* Mouse = static_cast<QMouseEvent*>(Event);
+				if (Event->type() == QEvent::MouseButtonRelease)
+				{
+					if (Mouse->button() != Qt::LeftButton)
+					{
+						return false;
+					}
+					const bool bMoved = Mouse->position().x() != BarDrag->Origin;
+					const bool bValid = bMoved && UpdateBarDrag(Mouse->position().x());
+					BarDrag.reset();
+					if (bValid)
+					{
+						Finish(Session->CommitDrag());
+					}
+					else
+					{
+						Session->CancelDrag();
+						Refresh();
+						if (bMoved)
+						{
+							Status("EditError");
+						}
+					}
+					return true;
+				}
+				if (UpdateBarDrag(Mouse->position().x()))
+				{
+					const std::expected<FEffectDocument, FValidationError> Preview = Session->Preview(true);
+					if (Preview)
+					{
+						SetBar(Rows->item(BarDrag->Row, 1), Preview->Layers[static_cast<std::size_t>(BarDrag->Row)], Preview->DurationSeconds);
+						Canvas->SetDocument(*Preview);
+						Seek();
+					}
+				}
+				else
+				{
+					SetBar(Rows->item(BarDrag->Row, 1), Document().Layers[static_cast<std::size_t>(BarDrag->Row)],
+					       Document().DurationSeconds);
+					ShowDocument();
+					Status("EditError");
+				}
+				return true;
+			}
+
 			void BuildTimeline()
 			{
 				QVBoxLayout* Layout = new QVBoxLayout(Panel("Timeline", Qt::BottomDockWidgetArea, 400));
@@ -1676,8 +1895,15 @@ namespace GEE::Editor
 				Rows->setSelectionMode(QAbstractItemView::ExtendedSelection);
 				Rows->setEditTriggers(QAbstractItemView::NoEditTriggers);
 				Rows->setShowGrid(false);
-				Bars = new FBar(Rows);
-				Rows->setItemDelegateForColumn(1, Bars);
+				Rows->setItemDelegateForColumn(1, new FBar(Rows, *Cursor));
+				BarViewport = Rows->viewport();
+				Snap = BindText(View->addAction(QString()), "Snap");
+				Snap->setObjectName("Snap");
+				Snap->setCheckable(true);
+				Cursor->Scrub = [this](double Seconds)
+				{
+					SetTime(Snap->isChecked() ? SnapToKey(Seconds) : Seconds);
+				};
 				connect(Rows, &QTableWidget::itemSelectionChanged, this, [this]()
 				{
 					std::vector<FLayerId> Targets;
@@ -1811,26 +2037,8 @@ namespace GEE::Editor
 					Item->setForeground(Tint);
 					Rows->setItem(Row, 0, Item);
 					QTableWidgetItem* Bar = new QTableWidgetItem;
-					Bar->setData(Qt::UserRole, Layer.StartTimeSeconds / Doc.DurationSeconds);
-					Bar->setData(Qt::UserRole + 1, Layer.EndTimeSeconds / Doc.DurationSeconds);
 					Bar->setData(Qt::UserRole + 2, Tint);
-					QVariantList Keys;
-					for (const FEffectTrack& Track : Layer.Tracks)
-					{
-						if (Track.TimeAxis == ETimeAxis::Seconds)
-						{
-							for (const FEffectKey& Key : Track.Keys)
-							{
-								Keys.append(Key.Time / Doc.DurationSeconds);
-							}
-						}
-					}
-					Bar->setData(Qt::UserRole + 3, Keys);
-					if (const FRateEmission* Rate = std::get_if<FRateEmission>(&Layer.Emission); Rate && Rate->ParticlesPerSecond > 0)
-					{
-						// 細線は停止後に残る可能性のある最長寿命の範囲。
-						Bar->setData(Qt::UserRole + 4, std::min(1., (Layer.EndTimeSeconds + Rate->LifeSeconds[1]) / Doc.DurationSeconds));
-					}
+					SetBar(Bar, Layer, Doc.DurationSeconds);
 					Rows->setItem(Row, 1, Bar);
 					if (std::ranges::contains(Scope.Selection, Layer.LayerId))
 					{
@@ -2244,7 +2452,8 @@ namespace GEE::Editor
 
 			void Seek()
 			{
-				Bars->Progress = PositionSeconds / Document().DurationSeconds;
+				Cursor->Progress = PositionSeconds / Document().DurationSeconds;
+				Cursor->update();
 				Rows->viewport()->update();
 				Stamp->setText(QString("  %1 s    /    %2 s").arg(PositionSeconds, 0, 'f', 3).arg(Document().DurationSeconds));
 				Canvas->Seek(PositionSeconds);
@@ -2492,6 +2701,8 @@ namespace GEE::Editor
 					}
 				}
 				const QSignalBlocker Block(Cursor);
+				Cursor->Begin = 0;
+				Cursor->Span = 1;
 				PositionSeconds = 0.;
 				Cursor->setValue(0);
 				Refresh();
@@ -2627,7 +2838,9 @@ namespace GEE::Editor
 			QPushButton* Accept = new QPushButton;
 			QPushButton* Discard = new QPushButton;
 			QTableWidget* Rows = new QTableWidget;
-			FBar* Bars = nullptr;
+			QAction* Snap = nullptr;
+			QWidget* BarViewport = nullptr;
+			std::optional<FBarDrag> BarDrag;
 			FTimeRuler* Cursor = new FTimeRuler;
 			QLabel* Stamp = new QLabel;
 			QTimer Timer;
