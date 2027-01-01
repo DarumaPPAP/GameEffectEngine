@@ -1760,14 +1760,25 @@ namespace GEE::Editor
 			{
 				const FEffectLayer& Layer = Document().Layers[static_cast<std::size_t>(BarDrag->Row)];
 				const double Delta = (X - BarDrag->Origin) * BarDrag->SecondsPerPixel;
+				const auto Shift = [Delta, Duration = Document().DurationSeconds](double Seconds)
+				{
+					// ピクセル差から秒への換算と加算で境界を越えた丸め誤差だけを戻す。
+					const double Roundoff = 8. * std::numeric_limits<double>::epsilon() * Duration;
+					const double Result = Seconds + Delta;
+					if (Result < 0. && Result >= -Roundoff)
+					{
+						return 0.;
+					}
+					return Result > Duration && Result <= Duration + Roundoff ? Duration : Result;
+				};
 				std::vector<FCommand> Commands;
 				if (BarDrag->bStart)
 				{
-					Commands.emplace_back(FSet{Layer.LayerId, "start", "s", Layer.StartTimeSeconds + Delta});
+					Commands.emplace_back(FSet{Layer.LayerId, "start", "s", Shift(Layer.StartTimeSeconds)});
 				}
 				if (BarDrag->bEnd)
 				{
-					Commands.emplace_back(FSet{Layer.LayerId, "end", "s", Layer.EndTimeSeconds + Delta});
+					Commands.emplace_back(FSet{Layer.LayerId, "end", "s", Shift(Layer.EndTimeSeconds)});
 				}
 				if (BarDrag->bStart && BarDrag->bEnd && !Layer.Tracks.empty())
 				{
@@ -1783,7 +1794,7 @@ namespace GEE::Editor
 							}
 							for (FEffectKey Key : Track.Keys)
 							{
-								Key.Time += Delta;
+								Key.Time = Shift(Key.Time);
 								Commands.emplace_back(FPutKey{Layer.LayerId, Track.PropertyId, std::string(Field->Unit),
 								                              Track.TimeAxis, std::move(Key)});
 							}
@@ -1843,23 +1854,16 @@ namespace GEE::Editor
 					}
 					return true;
 				}
-				if (UpdateBarDrag(Mouse->position().x()))
+				if (!UpdateBarDrag(Mouse->position().x()))
 				{
-					const std::expected<FEffectDocument, FValidationError> Preview = Session->Preview(true);
-					if (Preview)
-					{
-						SetBar(Rows->item(BarDrag->Row, 1), Preview->Layers[static_cast<std::size_t>(BarDrag->Row)], Preview->DurationSeconds);
-						Canvas->SetDocument(*Preview);
-						Seek();
-					}
+					Status("EditError");
 				}
-				else
+				if (!HasBarPreview())
 				{
 					SetBar(Rows->item(BarDrag->Row, 1), Document().Layers[static_cast<std::size_t>(BarDrag->Row)],
 					       Document().DurationSeconds);
-					ShowDocument();
-					Status("EditError");
 				}
+				ShowDocument();
 				return true;
 			}
 
@@ -1997,11 +2001,17 @@ namespace GEE::Editor
 				Refresh();
 			}
 
+			bool HasBarPreview() const
+			{
+				const FChanges* Drag = BarDrag ? Session->Candidate(true) : nullptr;
+				return Drag && !Drag->IsEmpty();
+			}
+
 			void UpdateLabels()
 			{
 				const FEffectDocument& Doc = Document();
 				const QString Label = QString::fromStdString(Doc.Name);
-				Title->setText("  " + Strings.Text(!bOriginal && Session->Candidate(false) ? "PreviewProposal" : "Composition") +
+				Title->setText("  " + Strings.Text(!HasBarPreview() && !bOriginal && Session->Candidate(false) ? "PreviewProposal" : "Composition") +
 				               "     /     " + Label);
 				Title->setToolTip(Label.toHtmlEscaped());
 				Info->setText(Label);
@@ -2418,12 +2428,19 @@ namespace GEE::Editor
 
 			void ShowDocument()
 			{
+				// 通信応答で再表示するときも、操作中のバーと画面は同じ仮値を使う。
+				const bool bDrag = HasBarPreview();
 				UpdateLabels();
-				if (!bOriginal && Session->Candidate(false))
+				if (bDrag || (!bOriginal && Session->Candidate(false)))
 				{
-					const std::expected<FEffectDocument, FValidationError> Candidate = Session->Preview(false);
+					const std::expected<FEffectDocument, FValidationError> Candidate = Session->Preview(bDrag);
 					if (Candidate)
 					{
+						if (bDrag)
+						{
+							SetBar(Rows->item(BarDrag->Row, 1), Candidate->Layers[static_cast<std::size_t>(BarDrag->Row)],
+							       Candidate->DurationSeconds);
+						}
 						Canvas->SetDocument(*Candidate);
 						Seek();
 						return;

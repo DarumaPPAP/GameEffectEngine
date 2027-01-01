@@ -106,7 +106,14 @@ namespace GEE::Editor
 			return false;
 		}
 		Zoom(-120);
-		const auto Drag = [Rows](double From, double To, bool bCancel)
+		QLabel* Title = Window.findChild<QLabel*>("CompositionTitle");
+		QPushButton* Halve = Window.findChild<QPushButton*>("Halve");
+		QPushButton* Accept = Window.findChild<QPushButton*>("Accept");
+		if (!Title || !Halve || !Accept)
+		{
+			return false;
+		}
+		const auto Drag = [Rows, Title](double From, double To, bool bCancel)
 		{
 			const QRect Cell = Rows->visualRect(Rows->model()->index(0, 1));
 			const auto Send = [Rows, Cell](QEvent::Type Type, double Ratio)
@@ -119,6 +126,7 @@ namespace GEE::Editor
 			};
 			Send(QEvent::MouseButtonPress, From);
 			Send(QEvent::MouseMove, To);
+			const QString DuringMove = Title->text();
 			if (bCancel)
 			{
 				QKeyEvent Escape(QEvent::KeyPress, Qt::Key_Escape, Qt::NoModifier);
@@ -128,6 +136,7 @@ namespace GEE::Editor
 			{
 				Send(QEvent::MouseButtonRelease, To);
 			}
+			return DuringMove;
 		};
 		const auto Matches = [Rows](double Start, double End, double First, double Last)
 		{
@@ -151,7 +160,31 @@ namespace GEE::Editor
 		{
 			return false;
 		}
+		const QString OriginalTitle = Title->text();
+		Halve->click();
+		const QString CandidateTitle = Title->text();
+		if (CandidateTitle == OriginalTitle || Drag(.1, .2, true) != OriginalTitle ||
+		    Title->text() != CandidateTitle || !Accept->isEnabled())
+		{
+			return false;
+		}
 		Drag(.1, .2, false);
+		if (Accept->isEnabled() || Title->text() != OriginalTitle || !Matches(.1, .3, .15, .25))
+		{
+			return false;
+		}
+		// 範囲を明確に超える移動は拒否し、0秒への復帰時の演算誤差だけを許容する。
+		Drag(.2, .95, false);
+		if (!Matches(.1, .3, .15, .25))
+		{
+			return false;
+		}
+		Drag(.2, .1 - 1e-15, false);
+		if (!Matches(0., .2, .05, .15))
+		{
+			return false;
+		}
+		Undo->trigger();
 		if (!Matches(.1, .3, .15, .25))
 		{
 			return false;
