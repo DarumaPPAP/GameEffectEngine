@@ -47,7 +47,7 @@ namespace GEE::Persistence::Private
 
 	std::expected<std::vector<FMissingAsset>, FDocumentError> CheckAssets(
 	    const Core::FEffectDocument& Document, const std::filesystem::path& Directory,
-	    std::span<const std::string> ExistingPaths)
+	    std::optional<std::span<const std::string>> SavedPaths)
 	{
 		std::vector<FMissingAsset> Missing;
 		if (Document.Assets.empty())
@@ -74,7 +74,7 @@ namespace GEE::Persistence::Private
 					continue;
 				}
 			}
-			if (!std::ranges::binary_search(ExistingPaths, Asset.RelativePath))
+			if (SavedPaths && !std::ranges::binary_search(*SavedPaths, Asset.RelativePath))
 			{
 				return std::unexpected(FDocumentError{EDocumentError::FileAccess, "/assets",
 				                                      "新規素材が見つかりません: " + Asset.RelativePath});
@@ -123,7 +123,7 @@ namespace GEE::Persistence::Private
 
 namespace GEE::Persistence
 {
-	bool CopyImage(const std::filesystem::path& Source, const std::filesystem::path& Directory,
+	bool CopyAsset(const std::filesystem::path& Source, const std::filesystem::path& Directory,
 	               const Core::FEffectAsset& Asset)
 	{
 		const std::filesystem::path Folder = Directory / L"assets";

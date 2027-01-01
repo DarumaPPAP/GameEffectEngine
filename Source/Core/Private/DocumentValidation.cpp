@@ -139,7 +139,11 @@ namespace GEE::Core
 				return (History.Limit == EHistoryLimit::Seconds || History.Limit == EHistoryLimit::Meters) &&
 				       IsPositive(History.Amount);
 			}
-			return std::holds_alternative<FSolidShape>(Shape) || std::holds_alternative<FMeshShape>(Shape);
+			if (const FSolidShape* Solid = std::get_if<FSolidShape>(&Shape))
+			{
+				return Solid->Kind >= ESolidKind::Sphere && Solid->Kind <= ESolidKind::Cone;
+			}
+			return std::holds_alternative<FMeshShape>(Shape);
 		}
 
 		bool IsValidSurface(const FEffectSurface& Surface)

@@ -124,8 +124,6 @@ namespace GEE::Editing
 				Visit("shape.width", "m", Ribbon->WidthMeters, 0, std::nullopt, true);
 				Visit("shape.fade", "ratio", Ribbon->Fade, 0, 1);
 				Visit("shape.uv", "uv", Ribbon->UV);
-				Visit("surface.uvSpeed.x", "1/s", Layer.Surface.UVSpeed[0]);
-				Visit("surface.uvSpeed.y", "1/s", Layer.Surface.UVSpeed[1]);
 				if (auto* Ends = std::get_if<FRibbonEnds>(&Ribbon->Source))
 				{
 					Visit("shape.source.start", "layerId", Ends->StartLayerId.Value);
@@ -152,12 +150,28 @@ namespace GEE::Editing
 			Visit("surface.opacity", "ratio", Layer.Surface.Opacity, 0, 1);
 			Visit("surface.emission", "ratio", Layer.Surface.Emission, 0);
 			Visit("surface.blend", "blend", Layer.Surface.Blend);
+			Visit("surface.uvSpeed.x", "1/s", Layer.Surface.UVSpeed[0]);
+			Visit("surface.uvSpeed.y", "1/s", Layer.Surface.UVSpeed[1]);
+			Visit("surface.uvSpin", "deg/s", Layer.Surface.UVSpin);
+			if (Layer.Surface.Sheet)
+			{
+				Visit("surface.sheet.columns", "count", Layer.Surface.Sheet->Columns, 1, MaxCount);
+				Visit("surface.sheet.rows", "count", Layer.Surface.Sheet->Rows, 1, MaxCount);
+				Visit("surface.sheet.start", "count", Layer.Surface.Sheet->StartFrameIndex, 0, MaxCount);
+				Visit("surface.sheet.count", "count", Layer.Surface.Sheet->FrameCount, 1, MaxCount);
+				Visit("surface.sheet.fps", "fps", Layer.Surface.Sheet->FramesPerSecond, 0, std::nullopt, true);
+				Visit("surface.sheet.loop", "bool", Layer.Surface.Sheet->bLoop);
+			}
 			Visit("surface.image", "assetId", Layer.Surface.ImageId);
 			Visit("surface.mask", "assetId", Layer.Surface.MaskId);
 			if (Layer.Surface.Dissolve)
 			{
 				Visit("surface.dissolve.noise", "assetId", Layer.Surface.Dissolve->NoiseId.Value);
 				Visit("surface.dissolve.threshold", "ratio", Layer.Surface.Dissolve->Threshold, 0, 1);
+				Visit("surface.dissolve.edge", "ratio", Layer.Surface.Dissolve->Edge, 0, 1);
+				Visit("surface.dissolve.edgeColor.r", "ratio", Layer.Surface.Dissolve->EdgeColor[0], 0, 1);
+				Visit("surface.dissolve.edgeColor.g", "ratio", Layer.Surface.Dissolve->EdgeColor[1], 0, 1);
+				Visit("surface.dissolve.edgeColor.b", "ratio", Layer.Surface.Dissolve->EdgeColor[2], 0, 1);
 			}
 		}
 

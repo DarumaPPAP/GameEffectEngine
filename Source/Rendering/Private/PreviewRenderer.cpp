@@ -14,6 +14,8 @@
 #include <cstring>
 #include <iterator>
 #include <vector>
+#include <map>
+#include <limits>
 
 namespace GEE::Rendering
 {
@@ -22,7 +24,8 @@ namespace GEE::Rendering
 	{
 		constexpr RESOURCE_STATE_TRANSITION_MODE Transition = RESOURCE_STATE_TRANSITION_MODE_TRANSITION;
 		constexpr TEXTURE_FORMAT LinearFormat = TEX_FORMAT_RGBA16_FLOAT;
-		static_assert(sizeof(FPreviewInstance) == 80);
+		static_assert(sizeof(FPreviewVertex) == 20);
+		static_assert(sizeof(FPreviewInstance) == 144);
 
 		RefCntAutoPtr<IShader> Compile(IRenderDevice* Device, const char* Source, const char* Entry, SHADER_TYPE Stage)
 		{
@@ -82,7 +85,35 @@ namespace GEE::Rendering
 		RefCntAutoPtr<IBuffer> Buffer;
 		FImagePass Background;
 		FImagePass Display;
-		std::vector<FImagePass> Images;
+		RefCntAutoPtr<IPipelineState> MeshNormal;
+		RefCntAutoPtr<IPipelineState> MeshAdditive;
+		std::vector<RefCntAutoPtr<IBuffer>> Meshes;
+		std::vector<RefCntAutoPtr<ITexture>> Images;
+		std::map<std::array<std::size_t, 3>, RefCntAutoPtr<IShaderResourceBinding>> Materials;
+
+		// 平面と立体のピクセルシェーダーは同じ画像の組を共有する。
+		IShaderResourceBinding* Material(const FPreviewBatch& Batch)
+		{
+			const std::array<std::size_t, 3> Key{Batch.ImageIndex, Batch.MaskIndex, Batch.NoiseIndex};
+			const auto Found = Materials.find(Key);
+			if (Found != Materials.end())
+			{
+				return Found->second;
+			}
+			RefCntAutoPtr<IShaderResourceBinding> Binding;
+			Normal->CreateShaderResourceBinding(&Binding, true);
+			constexpr const char* Names[] = {"Image", "Mask", "Noise"};
+			for (std::size_t I = 0; I < Key.size(); ++I)
+			{
+				IShaderResourceVariable* Slot = Binding ? Binding->GetVariableByName(SHADER_TYPE_PIXEL, Names[I]) : nullptr;
+				if (!Slot || Key[I] >= Images.size())
+				{
+					return nullptr;
+				}
+				Slot->Set(Images[Key[I]]->GetDefaultView(TEXTURE_VIEW_SHADER_RESOURCE));
+			}
+			return Materials.emplace(Key, std::move(Binding)).first->second;
+		}
 
 		void Drain()
 		{
@@ -190,7 +221,8 @@ namespace GEE::Rendering
 		const RefCntAutoPtr<IShader> Image = Compile(R.Device, ShaderSource, "ScreenPS", SHADER_TYPE_PIXEL);
 		const RefCntAutoPtr<IShader> Plane = Compile(R.Device, ShaderSource, "PlaneVS", SHADER_TYPE_VERTEX);
 		const RefCntAutoPtr<IShader> Color = Compile(R.Device, ShaderSource, "PlanePS", SHADER_TYPE_PIXEL);
-		if (!Screen || !Image || !Plane || !Color)
+		const RefCntAutoPtr<IShader> Mesh = Compile(R.Device, ShaderSource, "MeshVS", SHADER_TYPE_VERTEX);
+		if (!Screen || !Image || !Plane || !Color || !Mesh)
 		{
 			return EPreviewResult::Shader;
 		}
@@ -220,9 +252,15 @@ namespace GEE::Rendering
 			{1, 0, 4, VT_FLOAT32, false, INPUT_ELEMENT_FREQUENCY_PER_INSTANCE},
 			{2, 0, 4, VT_FLOAT32, false, INPUT_ELEMENT_FREQUENCY_PER_INSTANCE},
 			{3, 0, 4, VT_FLOAT32, false, INPUT_ELEMENT_FREQUENCY_PER_INSTANCE},
-			{4, 0, 4, VT_FLOAT32, false, INPUT_ELEMENT_FREQUENCY_PER_INSTANCE}};
+			{4, 0, 4, VT_FLOAT32, false, INPUT_ELEMENT_FREQUENCY_PER_INSTANCE},
+			{5, 0, 4, VT_FLOAT32, false, INPUT_ELEMENT_FREQUENCY_PER_INSTANCE},
+			{6, 0, 4, VT_FLOAT32, false, INPUT_ELEMENT_FREQUENCY_PER_INSTANCE},
+			{7, 0, 4, VT_FLOAT32, false, INPUT_ELEMENT_FREQUENCY_PER_INSTANCE},
+			{8, 0, 4, VT_FLOAT32, false, INPUT_ELEMENT_FREQUENCY_PER_INSTANCE},
+			{9, 1, 3, VT_FLOAT32, false},
+			{10, 1, 2, VT_FLOAT32, false}};
 		Pipeline.InputLayout.LayoutElements = Layout;
-		Pipeline.InputLayout.NumElements = Uint32(std::size(Layout));
+		Pipeline.InputLayout.NumElements = Uint32(std::size(Layout) - 2);
 		RenderTargetBlendDesc& Blend = Pipeline.BlendDesc.RenderTargets[0];
 		Blend.BlendEnable = true;
 		Blend.SrcBlend = BLEND_FACTOR_SRC_ALPHA;
@@ -233,7 +271,17 @@ namespace GEE::Rendering
 		Blend.DestBlend = BLEND_FACTOR_ONE;
 		Info.PSODesc.Name = "Additive";
 		R.Device->CreateGraphicsPipelineState(Info, &R.Additive);
-		if (!R.Background.Pipeline || !R.Display.Pipeline || !R.Normal || !R.Additive)
+		Info.pVS = Mesh;
+		Pipeline.InputLayout.NumElements = Uint32(std::size(Layout));
+		Pipeline.PrimitiveTopology = PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
+		Pipeline.RasterizerDesc.CullMode = CULL_MODE_BACK;
+		Pipeline.RasterizerDesc.FrontCounterClockwise = true;
+		Info.PSODesc.Name = "Mesh additive";
+		R.Device->CreateGraphicsPipelineState(Info, &R.MeshAdditive);
+		Blend.DestBlend = BLEND_FACTOR_INV_SRC_ALPHA;
+		Info.PSODesc.Name = "Mesh normal";
+		R.Device->CreateGraphicsPipelineState(Info, &R.MeshNormal);
+		if (!R.Background.Pipeline || !R.Display.Pipeline || !R.Normal || !R.Additive || !R.MeshNormal || !R.MeshAdditive)
 		{
 			return EPreviewResult::Shader;
 		}
@@ -241,9 +289,35 @@ namespace GEE::Rendering
 		return AddImage(&White, 1, 1, sizeof(White)) && R.Resize(Width, Height) ? EPreviewResult::Ready : EPreviewResult::Resource;
 	}
 
-	void FPreviewRenderer::ClearImages()
+	void FPreviewRenderer::ClearAssets()
 	{
+		Resources->Materials.clear();
 		Resources->Images.resize(1);
+		Resources->Meshes.clear();
+	}
+
+	bool FPreviewRenderer::AddMesh(std::span<const FPreviewVertex> Vertices)
+	{
+		if (Vertices.empty() || Vertices.size() % 3 || Vertices.size_bytes() > std::numeric_limits<Uint32>::max())
+		{
+			return false;
+		}
+		BufferDesc Desc;
+		Desc.Name = "Mesh triangles";
+		Desc.BindFlags = BIND_VERTEX_BUFFER;
+		Desc.Usage = USAGE_IMMUTABLE;
+		Desc.Size = Vertices.size_bytes();
+		BufferData Data;
+		Data.pData = Vertices.data();
+		Data.DataSize = Desc.Size;
+		RefCntAutoPtr<IBuffer> Buffer;
+		Resources->Device->CreateBuffer(Desc, &Data, &Buffer);
+		if (!Buffer)
+		{
+			return false;
+		}
+		Resources->Meshes.push_back(std::move(Buffer));
+		return true;
 	}
 
 	bool FPreviewRenderer::AddImage(const void* Pixels, Uint32 Width, Uint32 Height, Uint32 RowBytes)
@@ -254,18 +328,17 @@ namespace GEE::Rendering
 		Desc.Width = Width;
 		Desc.Height = Height;
 		Desc.Name = "Effect image";
-		Desc.Format = TEX_FORMAT_RGBA8_UNORM_SRGB;
+		Desc.Format = TEX_FORMAT_RGBA8_UNORM;
 		Desc.BindFlags = BIND_SHADER_RESOURCE;
-		FImagePass& Image = R.Images.emplace_back();
-		// 通常と加算は同じシェーダーと資源レイアウトを使う。
-		Image.Pipeline = R.Normal;
-		if (!Image.Resize(R.Device, Desc))
+		RefCntAutoPtr<ITexture> Image;
+		R.Device->CreateTexture(Desc, nullptr, &Image);
+		if (!Image)
 		{
-			R.Images.pop_back();
 			return false;
 		}
-		R.Context->UpdateTexture(Image.Texture, 0, 0, Box{0, Width, 0, Height},
+		R.Context->UpdateTexture(Image, 0, 0, Box{0, Width, 0, Height},
 		    TextureSubResData{Pixels, RowBytes}, Transition, Transition);
+		R.Images.push_back(std::move(Image));
 		return true;
 	}
 
@@ -313,13 +386,28 @@ namespace GEE::Rendering
 		const Rect Bounds{Clip[0], Clip[1], Clip[2], Clip[3]};
 		for (const FPreviewBatch& Batch : Batches)
 		{
-			const Uint64 Offset = Uint64(Batch.Begin) * sizeof(FPreviewInstance);
-			IBuffer* VertexBuffer = R.Buffer;
-			R.Context->SetVertexBuffers(0, 1, &VertexBuffer, &Offset, Transition, SET_VERTEX_BUFFERS_FLAG_RESET);
-			R.Context->SetPipelineState(Batch.bAdditive ? R.Additive : R.Normal);
-			R.Context->CommitShaderResources(R.Images[Batch.ImageIndex].Binding, Transition);
+			IShaderResourceBinding* Binding = R.Material(Batch);
+			if (!Binding || Batch.MeshIndex > R.Meshes.size())
+			{
+				return EPreviewResult::Resource;
+			}
+			const Uint64 Offsets[] = {Uint64(Batch.Begin) * sizeof(FPreviewInstance), 0};
+			IBuffer* Buffers[] = {R.Buffer, nullptr};
+			Uint32 VertexCount = 4;
+			if (Batch.MeshIndex)
+			{
+				Buffers[1] = R.Meshes[Batch.MeshIndex - 1];
+				VertexCount = Uint32(Buffers[1]->GetDesc().Size / sizeof(FPreviewVertex));
+				R.Context->SetPipelineState(Batch.bAdditive ? R.MeshAdditive : R.MeshNormal);
+			}
+			else
+			{
+				R.Context->SetPipelineState(Batch.bAdditive ? R.Additive : R.Normal);
+			}
+			R.Context->SetVertexBuffers(0, Batch.MeshIndex ? 2 : 1, Buffers, Offsets, Transition, SET_VERTEX_BUFFERS_FLAG_RESET);
+			R.Context->CommitShaderResources(Binding, Transition);
 			R.Context->SetScissorRects(1, &Bounds, Width, Height);
-			R.Context->Draw(DrawAttribs{4, DRAW_FLAG_NONE, Batch.Count});
+			R.Context->Draw(DrawAttribs{VertexCount, DRAW_FLAG_NONE, Batch.Count});
 		}
 		ITextureView* Back = R.Chain->GetCurrentBackBufferRTV();
 		if (!Back)

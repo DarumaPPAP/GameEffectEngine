@@ -110,7 +110,7 @@ namespace GEE::Editor
 			return Result;
 		}
 
-		QTransform ProjectPlane(const FCamera& Camera, const FElement& E, const FVector& Position, double Scale, bool bPerspective)
+		std::array<FVector, 3> ViewAxes(const FCamera& Camera, const FElement& E)
 		{
 			constexpr double Radians = std::numbers::pi / 180;
 			const double Cx = std::cos(E.RotationDegrees[0] * Radians);
@@ -121,6 +121,15 @@ namespace GEE::Editor
 			const double Sz = std::sin(E.RotationDegrees[2] * Radians);
 			const FVector X = Camera.Rotate(WorldVector(E, {Cz * Cy, Sz * Cy, -Sy}));
 			const FVector Y = Camera.Rotate(WorldVector(E, {Cz * Sy * Sx - Sz * Cx, Sz * Sy * Sx + Cz * Cx, Cy * Sx}));
+			const FVector Z = Camera.Rotate(WorldVector(E, {Cz * Sy * Cx + Sz * Sx, Sz * Sy * Cx - Cz * Sx, Cy * Cx}));
+			return {X, Y, Z};
+		}
+
+		QTransform ProjectPlane(const FCamera& Camera, const FElement& E, const FVector& Position, double Scale, bool bPerspective)
+		{
+			const std::array<FVector, 3> Axes = ViewAxes(Camera, E);
+			const FVector& X = Axes[0];
+			const FVector& Y = Axes[1];
 			const double Depth = bPerspective ? FCamera::Distance - Position[2] : std::numeric_limits<double>::infinity();
 			return QTransform(X[0] * E.Scale[0] * Scale, -X[1] * E.Scale[0] * Scale, -X[2] * E.Scale[0] / Depth,
 			                  Y[0] * E.Scale[1] * Scale, -Y[1] * E.Scale[1] * Scale, -Y[2] * E.Scale[1] / Depth,
@@ -201,15 +210,36 @@ namespace GEE::Editor
 		}
 	}
 
-	void FComposition::ClearImages()
+	void FComposition::ClearAssets()
 	{
+		Meshes.clear();
+		SolidIndices.fill(0);
+		MeshIndices.clear();
+		UploadedMeshes = 0;
 		Images.clear();
 		ImageIndices.clear();
 		Uploaded = 0;
 		if (Renderer)
 		{
-			Renderer->ClearImages();
+			Renderer->ClearAssets();
 		}
+	}
+
+	void FComposition::AddMesh(const Core::FAssetId& Id, FMeshVertices Vertices)
+	{
+		Meshes.push_back(std::move(Vertices));
+		MeshIndices.emplace(Id.Value, Meshes.size());
+	}
+
+	bool FComposition::CanDivide(const Core::FAssetId& Id, const Core::FSpriteSheet& Sheet) const
+	{
+		const auto Found = ImageIndices.find(Id.Value);
+		if (Found == ImageIndices.end())
+		{
+			return false;
+		}
+		const QImage& Image = Images[Found->second - 1];
+		return Sheet.CanDivide(std::uint32_t(Image.width()), std::uint32_t(Image.height()));
 	}
 
 	void FComposition::AddImage(const Core::FAssetId& Id, const QImage& Image)
@@ -220,6 +250,18 @@ namespace GEE::Editor
 
 	void FComposition::SetDocument(const Core::FEffectDocument& Document)
 	{
+		for (const Core::FEffectLayer& Layer : Document.Layers)
+		{
+			if (const Core::FSolidShape* Solid = std::get_if<Core::FSolidShape>(&Layer.Shape))
+			{
+				std::size_t& Index = SolidIndices[static_cast<std::size_t>(Solid->Kind)];
+				if (!Index)
+				{
+					Meshes.push_back(BuildSolid(Solid->Kind));
+					Index = Meshes.size();
+				}
+			}
+		}
 		Aspect = static_cast<double>(Document.Resolution[0]) / Document.Resolution[1];
 		Frame.clear();
 		Compiled.reset();
@@ -336,6 +378,7 @@ namespace GEE::Editor
 			void* Handle = reinterpret_cast<void*>(winId());
 			Renderer = std::make_unique<FPreviewRenderer>();
 			Uploaded = 0;
+			UploadedMeshes = 0;
 			QFile File(QCoreApplication::applicationDirPath() + "/Preview.hlsl");
 			if (!File.open(QIODevice::ReadOnly))
 			{
@@ -351,6 +394,15 @@ namespace GEE::Editor
 				return;
 			}
 			setProperty("GpuAdapter", QString::fromUtf8(Renderer->AdapterName().data()));
+		}
+		while (UploadedMeshes < Meshes.size())
+		{
+			if (!Renderer->AddMesh(Meshes[UploadedMeshes]))
+			{
+				Report(EPreviewResult::Resource);
+				return;
+			}
+			++UploadedMeshes;
 		}
 		while (Uploaded < Images.size())
 		{
@@ -431,25 +483,63 @@ namespace GEE::Editor
 			}
 			const FLayer& Layer = Compiled->Layers()[Index];
 			const bool bAdditive = Layer.Surface.Blend == Core::EBlendMode::Additive;
-			std::size_t ImageIndex = 0;
-			if (Layer.Surface.ImageId)
+			const Core::FEffectSurface& Surface = Layer.Surface;
+			const auto ImageIndexOf = [&](const std::optional<Core::FAssetId>& Id) -> std::size_t
 			{
-				const auto Found = ImageIndices.find(Layer.Surface.ImageId->Value);
-				if (Found == ImageIndices.end())
+				if (!Id)
 				{
-					End = Begin;
-					continue;
+					return 0;
 				}
-				ImageIndex = Found->second;
+				const auto Found = ImageIndices.find(Id->Value);
+				return Found == ImageIndices.end() ? Images.size() + 1 : Found->second;
+			};
+			const std::size_t ImageIndex = ImageIndexOf(Surface.ImageId);
+			const std::size_t MaskIndex = ImageIndexOf(Surface.MaskId);
+			const std::size_t NoiseIndex = Surface.Dissolve ? ImageIndexOf(Surface.Dissolve->NoiseId) : 0;
+			std::size_t MeshIndex = 0;
+			if (const Core::FSolidShape* Solid = std::get_if<Core::FSolidShape>(&Layer.Shape))
+			{
+				MeshIndex = SolidIndices[static_cast<std::size_t>(Solid->Kind)];
+			}
+			else if (const Core::FMeshShape* Mesh = std::get_if<Core::FMeshShape>(&Layer.Shape))
+			{
+				const auto Found = MeshIndices.find(Mesh->AssetId.Value);
+				MeshIndex = Found == MeshIndices.end() ? Meshes.size() + 1 : Found->second;
+			}
+			if (ImageIndex > Images.size() || MaskIndex > Images.size() || NoiseIndex > Images.size() ||
+			    MeshIndex > Meshes.size() ||
+			    (Surface.Sheet && !CanDivide(*Surface.ImageId, *Surface.Sheet)))
+			{
+				End = Begin;
+				continue;
 			}
 			for (const std::size_t I : Order)
 			{
 				const FElement& E = Frame[I];
 				const auto AppendInstance = [&](Rendering::FPreviewInstance Instance)
 				{
-					if (Batches.empty() || Batches.back().bAdditive != bAdditive || Batches.back().ImageIndex != ImageIndex)
+					if (Batches.empty() || Batches.back().bAdditive != bAdditive || Batches.back().ImageIndex != ImageIndex ||
+					    Batches.back().MeshIndex != MeshIndex || Batches.back().MaskIndex != MaskIndex || Batches.back().NoiseIndex != NoiseIndex)
 					{
-						Batches.push_back({std::uint32_t(Instances.size()), 0, bAdditive, ImageIndex});
+						Batches.push_back({std::uint32_t(Instances.size()), 0, bAdditive, ImageIndex, MaskIndex, NoiseIndex, MeshIndex});
+					}
+					const double Angle = std::fmod(E.AgeSeconds * Surface.UVSpin, 360.) * std::numbers::pi / 180.;
+					Instance.UV = {float(std::fmod(E.AgeSeconds * Surface.UVSpeed[0], 1.)),
+					               float(std::fmod(E.AgeSeconds * Surface.UVSpeed[1], 1.)), float(std::cos(Angle)), float(std::sin(Angle))};
+					if (Surface.Sheet)
+					{
+						const Core::FSpriteSheet& Sheet = *Surface.Sheet;
+						const double FrameNumber = std::floor(E.AgeSeconds * Sheet.FramesPerSecond);
+						const double Offset = Sheet.bLoop ? std::fmod(FrameNumber, Sheet.FrameCount) :
+						                      std::min(FrameNumber, double(Sheet.FrameCount - 1));
+						const std::uint64_t Cell = Sheet.StartFrameIndex + (std::isfinite(Offset) ? std::uint64_t(Offset) : 0);
+						Instance.Cell = {float(Cell % Sheet.Columns), float(Cell / Sheet.Columns), float(Sheet.Columns), float(Sheet.Rows)};
+					}
+					if (Surface.Dissolve)
+					{
+						const FVector& Edge = Surface.Dissolve->EdgeColor;
+						Instance.Edge = {float(Edge[0] * E.Emission), float(Edge[1] * E.Emission), float(Edge[2] * E.Emission), 0};
+						Instance.Dissolve = {float(E.DissolveThreshold), float(Surface.Dissolve->Edge), 0, 0};
 					}
 					++Batches.back().Count;
 					Instances.push_back(Instance);
@@ -478,8 +568,6 @@ namespace GEE::Editor
 					{
 						return bPerspective ? Camera.Rotate(Points[J]) : Points[J];
 					};
-					const double Speed = E.AgeSeconds * Layer.Surface.UVSpeed[0];
-					const float Scroll = float(std::fmod(E.AgeSeconds * Layer.Surface.UVSpeed[1], 1.));
 					const bool bHistory = std::holds_alternative<Core::FRibbonHistory>(Ribbon->Source);
 					double Along = 0;
 					QPointF Side(1, 0);
@@ -507,7 +595,7 @@ namespace GEE::Editor
 						const double Span = J ? Length(J) : 0;
 						Along += Span;
 						const double LengthRatio = Along / Total;
-						const float U = float((Ribbon->UV == Core::ERibbonUV::Repeat ? Along : LengthRatio) + std::fmod(Speed, 1.));
+						const float U = float(Ribbon->UV == Core::ERibbonUV::Repeat ? Along : LengthRatio);
 						const float Fade = Ribbon->Fade > 0 ? float((bHistory ? LengthRatio : 1 - LengthRatio) / Ribbon->Fade) : 1;
 						if (Span > 0 && PreviousW > FCamera::Near / FCamera::Distance && W > FCamera::Near / FCamera::Distance)
 						{
@@ -518,7 +606,7 @@ namespace GEE::Editor
 								update();
 								return;
 							}
-							AppendInstance({PreviousSection, Section, {-2, Scroll, PreviousW, float(W)}, Color,
+							AppendInstance({PreviousSection, Section, {-2, 0, PreviousW, float(W)}, Color,
 							                {PreviousU, U, PreviousFade, Fade}});
 						}
 						PreviousSection = Section;
@@ -529,6 +617,23 @@ namespace GEE::Editor
 					continue;
 				}
 				const FVector Position = Project(E);
+				if (MeshIndex)
+				{
+					const std::array<FVector, 3> Axes = ViewAxes(Camera, E);
+					FPreviewInstance Instance{};
+					Instance.Color = Color;
+					for (std::size_t J = 0; J < 4; ++J)
+					{
+						const FVector& Axis = J < 3 ? Axes[J] : Position;
+						const double Size = J < 3 ? E.Scale[J] : 1.;
+						const double W = (J == 3 ? 1. : 0.) - (bPerspective ? Axis[2] * Size / FCamera::Distance : 0.);
+						Instance.CenterAndX[J] = float((Axis[0] * Size * Unit + Pan.x() * W) * ToX);
+						Instance.YAndDepth[J] = float((-Axis[1] * Size * Unit + Pan.y() * W) * ToY);
+						Instance.Shape[J] = float(W);
+					}
+					AppendInstance(Instance);
+					continue;
+				}
 				const double Depth = FCamera::Distance - Position[2];
 				if (bPerspective && Depth <= FCamera::Near)
 				{

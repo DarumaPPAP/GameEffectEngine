@@ -282,7 +282,7 @@ namespace GEE::Editing
 
 	bool FChanges::IsEmpty() const
 	{
-		return Fields.empty() && Tracks.empty() && Layers.empty() && !Order && !Emission && !ImportedImage;
+		return Fields.empty() && Tracks.empty() && Layers.empty() && !Order && !Emission && !Surface && !ImportedAsset;
 	}
 
 	std::expected<FChanges, FValidationError> Prepare(const FEffectDocument& Document, FScope Scope, EMode Mode,
@@ -353,6 +353,19 @@ namespace GEE::Editing
 				continue;
 			}
 			Modified.insert(Target->Value);
+			if (const FSurfaceOptions* Options = std::get_if<FSurfaceOptions>(&Command))
+			{
+				if (Mode != EMode::Manual || Commands.size() != 1)
+				{
+					return Reject(Index, "表面設定の切替は手動の単独操作です");
+				}
+				const FEffectSurface& Before = Layer->Surface;
+				if (Before.Sheet != Options->Sheet || Before.Dissolve != Options->Dissolve)
+				{
+					Changes.Surface = FSurfaceChange{*Options, {*Target, Before.Sheet, Before.Dissolve}};
+				}
+				continue;
+			}
 			if (const FReplaceEmission* Replacement = std::get_if<FReplaceEmission>(&Command))
 			{
 				if (Mode != EMode::Manual || Commands.size() != 1 || Layer->Emission.index() == Replacement->Value.index())

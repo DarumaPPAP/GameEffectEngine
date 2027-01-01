@@ -3,10 +3,12 @@
 #include "yyjson.h"
 #include <algorithm>
 #include <array>
+#include <expected>
 #include <fstream>
 #include <memory>
 #include <stdexcept>
 #include <utility>
+#include <vector>
 
 namespace GEE::Tests
 {
@@ -381,6 +383,63 @@ namespace GEE::Tests
 			Session.Redo().value();
 			Session.Save().value();
 			Check(LoadDocument(Session.FilePath())->Document == Session.Document(), "Edit.ImportRoundTrip");
+
+			const FSpriteSheet Sheet{4, 2, 1, 7, 8, true};
+			const FDissolveSettings Dissolve{{"a"}, .25, .1, {1, .5, 0}};
+			const std::array<FCommand, 1> Enable{FSurfaceOptions{Sparks, Sheet, Dissolve}};
+			Session.Edit(Enable).value();
+			Session.SetLock({Sparks, "surface.dissolve.threshold"}, true).value();
+			Check(!Session.Undo() && Session.Document().Layers[0].Surface.Dissolve == Dissolve, "Edit.DissolveLock");
+			Session.SetLock({Sparks, "surface.dissolve.threshold"}, false).value();
+			const std::array<FCommand, 1> Overflow{FSet{Sparks, "surface.sheet.count", "count", 8u}};
+			Check(!Session.Edit(Overflow) && Session.Document().Layers[0].Surface.Sheet == Sheet, "Edit.SheetOverflow");
+			const std::array<FCommand, 3> PropertiesEdit{
+			    FSet{Sparks, "surface.sheet.fps", "fps", 16.},
+			    FSet{Sparks, "surface.dissolve.edgeColor.b", "ratio", .75},
+			    FSet{Sparks, "surface.uvSpin", "deg/s", -30.}};
+			const std::string Request = Session.BeginRequest(EMode::Edit).value();
+			Session.Propose(Request, PropertiesEdit).value();
+			Session.Accept(Request).value();
+			const FEffectSurface& Surface = Session.Document().Layers[0].Surface;
+			Check(Surface.Sheet->FramesPerSecond == 16 && Surface.Dissolve->EdgeColor[2] == .75 &&
+			          Surface.UVSpin == -30 && Session.Document().Layers[1] == Hit.Layers[1], "Edit.SurfaceProposal");
+			Session.Undo().value();
+			Session.Undo().value();
+			Check(!Session.Document().Layers[0].Surface.Sheet && !Session.Document().Layers[0].Surface.Dissolve,
+			      "Edit.SurfaceUndo");
+			Session.Redo().value();
+			const FEffectAsset Mask{{"mask"}, "マスク", EAssetKind::Image, "assets/mask.png"};
+			Session.ImportImage(Mask, Folder / "assets/a.png", EImageSlot::Mask).value();
+			const FEffectDocument WithMask = Session.Document();
+			const FEffectAsset Mesh{{"fragment"}, "破片", EAssetKind::Mesh, "assets/fragment.obj"};
+			std::ofstream(Folder / "source.obj") << "o fragment";
+			FEffectLayer Fragment = Hit.Layers[0];
+			Fragment.LayerId = {"fragment-layer"};
+			Fragment.Tracks.clear();
+			Session.ImportMesh(Mesh, Folder / "source.obj", Fragment).value();
+			Session.Undo().value();
+			Check(Session.Document() == WithMask, "Edit.MeshUndo");
+			Session.Redo().value();
+			std::filesystem::rename(Folder / Mesh.RelativePath, Folder / "hold.obj");
+			const std::expected<std::vector<FMissingAsset>, FDocumentError> Missing = Session.InspectAssets();
+			Check(Missing && Missing->size() == 1 && Missing->front().AssetId == Mesh.AssetId &&
+			          Missing->front().Layers.size() == 1 &&
+			          Missing->front().Layers.front() == Session.Document().Layers.front().LayerId,
+			      "Edit.UnsavedMeshMissing");
+			Check(!Session.Save() && Session.IsDirty(), "Edit.UnsavedMeshBlocksSave");
+			std::filesystem::rename(Folder / "hold.obj", Folder / Mesh.RelativePath);
+			Session.Save().value();
+			const std::filesystem::path Moved = Root / "moved-materials";
+			std::filesystem::rename(Folder, Moved);
+			const std::filesystem::path Project = Moved / "hit.json";
+			std::filesystem::rename(Moved / Mesh.RelativePath, Moved / "hold.obj");
+			const FLoadedDocument Incomplete = LoadDocument(Project).value();
+			Check(Incomplete.File.MissingAssets.size() == 1 && Incomplete.File.MissingAssets.front().AssetId == Mesh.AssetId &&
+			          Incomplete.Document.Layers[1].Surface.MaskId == Mask.AssetId, "Edit.MovedMissingMesh");
+			std::filesystem::rename(Moved / "hold.obj", Moved / Mesh.RelativePath);
+			const FLoadedDocument Restored = LoadDocument(Project).value();
+			Check(Restored.File.MissingAssets.empty() && Restored.Document.Layers == Session.Document().Layers,
+			      "Edit.MovedRestoredMesh");
 		}
 	}
 	void TestEditing(const std::filesystem::path& Root)

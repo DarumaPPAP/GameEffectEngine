@@ -39,7 +39,7 @@ editor = Path(__file__).resolve().parents[2] / "Source/Editor"
 source = "\n".join(path.read_text(encoding="utf-8") for path in (editor / "Private").glob("*.cpp"))
 keys = set()
 for line in source.replace(",\n", ",").replace(":\n", ":").splitlines():
-    if any(call in line for call in ("BindText(", "Strings.Text(", "Panel(", "Status(", "Number(\"", "ChoiceRow(\"", "Example(ESpatialPreset::")):
+    if any(call in line for call in ("BindText(", "Strings.Text(", "Panel(", "Status(", "Number(\"", "ChoiceRow(\"", "AssetRow(", "Example(ESpatialPreset::")):
         keys.update(re.findall(r'"([A-Z][A-Za-z]+)"', line))
 expected = {key: "" for key in keys}
 expected.update(Metadata="%1 %2 %3 %4 %5", Difference="%1 %2", ApiError="%1 %2", BurstInfo="%1 %2 %3", TrackInfo="%1 %2")

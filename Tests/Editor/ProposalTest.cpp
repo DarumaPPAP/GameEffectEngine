@@ -173,6 +173,83 @@ namespace GEE::Editor
 			};
 			QPushButton* Accept = Window.findChild<QPushButton*>("Accept");
 			QPushButton* Discard = Window.findChild<QPushButton*>("Discard");
+			QCheckBox* Sheet = Window.findChild<QCheckBox*>("Sheet");
+			if (!Sheet || !Sheet->isEnabled())
+			{
+				return 188;
+			}
+			Sheet->click();
+			QJsonObject Grid = SetCount(Sparks, 3);
+			Grid["property"] = "surface.sheet.columns";
+			if (Submit(Begin(), Grid).value("code") != "invalidValue" || Accept->isEnabled())
+			{
+				return 189;
+			}
+			// ディスク上の画像だけが3列に分割できても、再読込までは表示中の幅4pxで判定する。
+			QPushButton* Reload = Window.findChild<QPushButton*>("ReloadAssets");
+			if (!Image.scaled(6, 4).save(Path) || Submit(Begin(), Grid).value("code") != "invalidValue" || Accept->isEnabled())
+			{
+				return 195;
+			}
+			Reload->click();
+			if (Submit(Begin(), Grid).value("status") != "pending")
+			{
+				return 196;
+			}
+			Discard->click();
+			if (!Image.save(Path))
+			{
+				return 197;
+			}
+			// 表示中の幅6pxだけが3列に分割できる逆方向も、手動と提案の両方で拒否する。
+			QDoubleSpinBox* Columns = Window.findChild<QDoubleSpinBox*>("surface.sheet.columns");
+			Columns->setValue(3);
+			if (Columns->value() != 1 || Submit(Begin(), Grid).value("code") != "invalidValue" || Accept->isEnabled())
+			{
+				return 202;
+			}
+			Reload->click();
+			Grid["value"] = 2;
+			if (Submit(Begin(), Grid).value("status") != "pending")
+			{
+				return 190;
+			}
+			Discard->click();
+			Window.findChild<QAction*>("Undo")->trigger();
+			// ファイル自体は残したまま PNG を破損させ、マスクへの割当と他の変更をまとめて拒否させる。
+			const QJsonObject Mask{{"op", "set"}, {"target", Sparks}, {"property", "surface.mask"},
+			                       {"unit", "assetId"}, {"value", QFileInfo(Path).completeBaseName()}};
+			QFile Broken(Path);
+			if (!Broken.open(QIODevice::WriteOnly) || Broken.write("broken") != 6)
+			{
+				return 198;
+			}
+			Broken.close();
+			if (Submit(Begin(), Mask).value("code") != "missingAsset" || Accept->isEnabled())
+			{
+				return 201;
+			}
+			QTimer::singleShot(0, &Window, []()
+			{
+				if (QMessageBox* Box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget()))
+				{
+					Box->accept();
+				}
+			});
+			Reload->click();
+			const QJsonObject Invalid = Begin();
+			if (!Invalid.value("assets").toArray().isEmpty() ||
+			    Host.Call("gee_propose", Proposal(Invalid, {SetCount(Sparks, 12), Mask})).value("code") != "missingAsset" ||
+			    Accept->isEnabled() || Window.findChild<QDoubleSpinBox*>("BurstCount")->value() != 24 || !Image.save(Path))
+			{
+				return 199;
+			}
+			Reload->click();
+			if (Submit(Begin(), Mask).value("status") != "pending")
+			{
+				return 200;
+			}
+			Discard->click();
 			const QJsonObject Pending = Begin();
 			Image.setColor(0, qRgb(20, 80, 255));
 			if (!Image.save(Path) || !SetTime(Time) || QFileInfo(Path).size() != Size ||

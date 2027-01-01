@@ -31,6 +31,8 @@
 #include <QCheckBox>
 #include <QDoubleSpinBox>
 #include <QMainWindow>
+#include <QMessageBox>
+#include "../../Source/Editor/Private/MeshGeometry.h"
 #include <QFontMetrics>
 #include <QPixmap>
 #include <QPushButton>
@@ -132,6 +134,195 @@ namespace GEE::Editor
 			}
 			Redo->trigger();
 			return Count->value() == (Original == 4 ? 5 : 4) ? 0 : 64;
+		}
+		if (QApplication::arguments().contains("--materials"))
+		{
+			QApplication::setAttribute(Qt::AA_DontUseNativeDialogs);
+			const QString Api = QApplication::arguments().last();
+			const QString Directory = QApplication::applicationDirPath();
+			const bool bReload = QApplication::arguments().contains("--reload");
+			const QString Root = Directory + (bReload ? "/Moved-" : "/Input-") + Api + "/";
+			QAction* Open = Window.findChild<QAction*>("OpenProject");
+			QPushButton* Reload = Window.findChild<QPushButton*>("ReloadAssets");
+			QDoubleSpinBox* Speed = Window.findChild<QDoubleSpinBox*>("surface.sheet.fps");
+			QDoubleSpinBox* Columns = Window.findChild<QDoubleSpinBox*>("surface.sheet.columns");
+			QDoubleSpinBox* Opacity = Window.findChild<QDoubleSpinBox*>("surface.opacity");
+			QDoubleSpinBox* Scroll = Window.findChild<QDoubleSpinBox*>("surface.uvSpeed.x");
+			QComboBox* Mask = Window.findChild<QComboBox*>("Mask");
+			QComboBox* Noise = Window.findChild<QComboBox*>("Noise");
+			if (!Open || !Reload || !Speed || !Columns || !Opacity || !Scroll || !Mask || !Noise)
+			{
+				return 170;
+			}
+			const auto Choose = [&Window](const QString& File)
+			{
+				QTimer::singleShot(0, &Window, [File]()
+				{
+					if (QFileDialog* Dialog = qobject_cast<QFileDialog*>(QApplication::activeModalWidget()))
+					{
+						Dialog->selectFile(File);
+						static_cast<QDialog*>(Dialog)->accept();
+					}
+				});
+			};
+			const auto CheckFrame = [&](const QString& Name, const QImage& Image)
+			{
+				const QString File = Directory + "/" + Name + "-" + Api + ".png";
+				if (Image.isNull())
+				{
+					return false;
+				}
+				return bReload ? Image == QImage(File).convertToFormat(QImage::Format_RGBA8888) : Image.save(File);
+			};
+			Choose(Root + "Explosion/Explosion.gee.json");
+			Open->trigger();
+			QApplication::processEvents();
+			Seek->setValue(2100);
+			const QImage Initial = Read();
+			if (Initial.isNull() || Rows->rowCount() != 3 || Speed->value() != (bReload ? 4 : 8))
+			{
+				return 171;
+			}
+			if (!bReload)
+			{
+				Columns->setValue(3);
+				if (Columns->value() != 4)
+				{
+					return 172;
+				}
+				Speed->setValue(4);
+				if (Read() == Initial)
+				{
+					return 173;
+				}
+				Rows->setCurrentCell(1, 0);
+				Count->setValue(36);
+				Rows->setCurrentCell(2, 0);
+				const QImage BeforeMask = Read();
+				Mask->setCurrentIndex(0);
+				Mask->activated(0);
+				if (Read() == BeforeMask)
+				{
+					return 174;
+				}
+				Undo->trigger();
+				if (Read() != BeforeMask)
+				{
+					return 175;
+				}
+				Opacity->setValue(.4);
+				Save->trigger();
+			}
+			Rows->setCurrentCell(1, 0);
+			if (Count->value() != 36)
+			{
+				return 176;
+			}
+			Rows->setCurrentCell(2, 0);
+			if (Opacity->value() != .4 || Speed->value() != 5 || !CheckFrame("Explosion", Read()))
+			{
+				return 177;
+			}
+			Choose(Root + "Barrier/Barrier.gee.json");
+			Open->trigger();
+			QApplication::processEvents();
+			Seek->setValue(2950);
+			const QImage Barrier = Read();
+			if (Rows->rowCount() != 2 || Noise->currentIndex() <= 0 || !CheckFrame("Barrier", Barrier))
+			{
+				return 178;
+			}
+			Scroll->setValue(0);
+			if (Read() == Barrier)
+			{
+				return 179;
+			}
+			Undo->trigger();
+			Noise->setCurrentIndex(0);
+			Noise->activated(0);
+			// 閾値にキーが残る間は溶解を解除できない。
+			if (Noise->currentIndex() <= 0 || Read() != Barrier)
+			{
+				return 180;
+			}
+			const QString MeshFile = Root + "Barrier/assets/shard.obj";
+			if (ReadMesh(MeshFile).size() != 12)
+			{
+				return 181;
+			}
+			Rows->setCurrentCell(1, 0);
+			Opacity->setValue(0);
+			const QImage WithoutMesh = Read();
+			Undo->trigger();
+			if (WithoutMesh.isNull() || WithoutMesh == Barrier || Read() != Barrier ||
+			    !QFile::rename(MeshFile, MeshFile + ".missing"))
+			{
+				return 182;
+			}
+			bool bWarned = false;
+			QTimer::singleShot(0, &Window, [&bWarned]()
+			{
+				if (QMessageBox* Box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget()))
+				{
+					bWarned = Box->text().contains("shard.obj") && Box->text().contains("破片");
+					Box->accept();
+				}
+			});
+			Reload->click();
+			QApplication::processEvents();
+			if (!bWarned || Read() != WithoutMesh || !QFile::rename(MeshFile + ".missing", MeshFile))
+			{
+				return 183;
+			}
+			Reload->click();
+			if (Read() != Barrier)
+			{
+				return 184;
+			}
+			QPushButton* Import = Window.findChild<QPushButton*>("ImportMesh");
+			if (!Import)
+			{
+				return 185;
+			}
+			Choose(MeshFile);
+			Import->click();
+			const QImage WithImport = Read();
+			if (Rows->rowCount() != 3 || WithImport.isNull() || WithImport == Barrier)
+			{
+				return 186;
+			}
+			// 保存前の新規素材が欠けても、元の球面と破片はそのまま描画する。
+			const QString Imported = Window.findChild<QComboBox*>("Mesh")->currentData(Qt::ToolTipRole).toString();
+			if (!Imported.startsWith("assets/mesh-"))
+			{
+				return 191;
+			}
+			const QString Copy = Root + "Barrier/" + Imported;
+			if (!QFile::rename(Copy, Copy + ".missing"))
+			{
+				return 192;
+			}
+			bWarned = false;
+			QTimer::singleShot(0, &Window, [&bWarned, Imported]()
+			{
+				if (QMessageBox* Box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget()))
+				{
+					bWarned = Box->text().contains(Imported) && Box->text().contains("shard.obj");
+					Box->accept();
+				}
+			});
+			Reload->click();
+			if (!bWarned || Read() != Barrier || !QFile::rename(Copy + ".missing", Copy))
+			{
+				return 193;
+			}
+			Reload->click();
+			if (Read() != WithImport)
+			{
+				return 194;
+			}
+			Undo->trigger();
+			return Rows->rowCount() == 2 && Read() == Barrier ? 0 : 187;
 		}
 		if (QApplication::arguments().contains("--gpu"))
 		{
@@ -725,7 +916,7 @@ namespace GEE::Editor
 			return 23;
 		}
 		const QList<QPushButton*> Presets = Window.findChildren<QPushButton*>("Preset");
-		if (Presets.size() != 8)
+		if (Presets.size() != 11)
 		{
 			return 24;
 		}

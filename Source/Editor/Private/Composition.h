@@ -3,7 +3,9 @@
 #include <QWidget>
 #include <QPointF>
 #include <optional>
+#include "MeshGeometry.h"
 #include "PreviewRenderer.h"
+#include <array>
 #include <QImage>
 #include <vector>
 #include <unordered_map>
@@ -22,14 +24,18 @@ namespace GEE::Editor
 		bool event(QEvent* Event) override;
 		/** 確定作品または比較用作品の変更時に再変換する。 */
 		void SetDocument(const Core::FEffectDocument& Document);
-		/** 現在の作品で参照できる画像を交換する。画像 0 は未割当。 */
-		void ClearImages();
+		/** 作品切替時に画像とメッシュの登録を解除する。 */
+		void ClearAssets();
+		/** 取込済みの三角形を作品の素材IDで登録する。 */
+		void AddMesh(const Core::FAssetId& Id, FMeshVertices Vertices);
+		/** 画像寸法を各セルに等分できるか確認する。 */
+		bool CanDivide(const Core::FAssetId& Id, const Core::FSpriteSheet& Sheet) const;
 		/** 読込済みの素材を作品内の ID で共有する。 */
 		void AddImage(const Core::FAssetId& Id, const QImage& Image);
-		/** 指定した素材が描画用の画像一覧にあるかを返す。 */
-		bool HasImage(const Core::FAssetId& Id) const
+		/** 素材が描画用の一覧にあるかを返す。 */
+		bool HasAsset(const Core::FAssetId& Id) const
 		{
-			return ImageIndices.contains(Id.Value);
+			return ImageIndices.contains(Id.Value) || MeshIndices.contains(Id.Value);
 		}
 		/** 作品開始からの秒数を指定する。 */
 		void Seek(double TimeSeconds);
@@ -59,6 +65,10 @@ namespace GEE::Editor
 		std::vector<std::size_t> Order;
 		std::unordered_map<std::string, std::size_t> ImageIndices;
 		std::vector<QImage> Images;
+		std::unordered_map<std::string, std::size_t> MeshIndices;
+		std::array<std::size_t, 3> SolidIndices{};
+		std::vector<FMeshVertices> Meshes;
+		std::size_t UploadedMeshes = 0;
 		std::size_t Uploaded = 0;
 		QImage Guides;
 		bool bFailed = false;

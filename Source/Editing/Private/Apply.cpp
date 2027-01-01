@@ -59,7 +59,7 @@ namespace GEE::Editing
 
 		void Replay(FEffectDocument& Document, const FChanges& Changes, bool bUndo)
 		{
-			if (Changes.ImportedImage)
+			if (Changes.ImportedAsset)
 			{
 				if (bUndo)
 				{
@@ -67,7 +67,7 @@ namespace GEE::Editing
 				}
 				else
 				{
-					Document.Assets.push_back(*Changes.ImportedImage);
+					Document.Assets.push_back(*Changes.ImportedAsset);
 				}
 			}
 			std::vector<FEffectLayer>& Layers = Document.Layers;
@@ -75,6 +75,13 @@ namespace GEE::Editing
 			{
 				return *std::ranges::find(Layers, Id, &FEffectLayer::LayerId);
 			};
+			if (Changes.Surface)
+			{
+				const FSurfaceOptions& Options = bUndo ? Changes.Surface->Before : Changes.Surface->After;
+				FEffectSurface& Surface = Find(Options.Target).Surface;
+				Surface.Sheet = Options.Sheet;
+				Surface.Dissolve = Options.Dissolve;
+			}
 			if (Changes.Emission)
 			{
 				const FEmissionChange& Change = *Changes.Emission;
@@ -142,6 +149,19 @@ namespace GEE::Editing
 		{
 			return std::unexpected(FValidationError{Id.Value, "対象がロックされています"});
 		};
+		if (Changes.Surface)
+		{
+			const FSurfaceChange& Change = *Changes.Surface;
+			for (const FLock& Lock : Locks)
+			{
+				if (Lock.Target == Change.After.Target &&
+				    (Lock.Property.empty() || (Lock.Property.starts_with("surface.sheet.") && Change.Before.Sheet != Change.After.Sheet) ||
+				     (Lock.Property.starts_with("surface.dissolve.") && Change.Before.Dissolve != Change.After.Dissolve)))
+				{
+					return Locked(Lock.Target);
+				}
+			}
+		}
 		if (Changes.Emission)
 		{
 			const FLayerId& Target = Changes.Emission->After.Target;

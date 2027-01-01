@@ -273,6 +273,11 @@ namespace GEE::Core
 		std::uint32_t FrameCount{};
 		double FramesPerSecond{};
 		bool bLoop{};
+		/** 元画像を空のセルを作らずに等分できるかをピクセル単位で確認する。 */
+		bool CanDivide(std::uint32_t Width, std::uint32_t Height) const
+		{
+			return Width && Height && Columns && Rows && Width % Columns == 0 && Height % Rows == 0;
+		}
 		bool operator==(const FSpriteSheet&) const = default;
 	};
 

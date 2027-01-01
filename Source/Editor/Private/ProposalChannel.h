@@ -10,12 +10,15 @@
 
 namespace GEE::Editor
 {
+	class FComposition;
+
 	/** 一接続の依頼と結果だけを追跡する。作品と履歴は編集セッションに残す。 */
 	class FProposalChannel
 	{
 	public:
-		FProposalChannel(Application::FEditSession& InSession, std::span<const Core::FEffectLayer> InPresets)
-		    : Session(InSession), Presets(InPresets) {}
+		FProposalChannel(Application::FEditSession& InSession, const FComposition& InCanvas,
+		                 std::span<const Core::FEffectLayer> InPresets)
+		    : Session(InSession), Canvas(InCanvas), Presets(InPresets) {}
 
 		/** ローカルモデルと MCP の共通入口。採用や保存命令は公開しない。 */
 		QJsonObject Call(const QString& Name, const QJsonObject& Arguments);
@@ -35,6 +38,7 @@ namespace GEE::Editor
 		std::optional<QJsonArray> AssetVersions() const;
 
 		Application::FEditSession& Session;
+		const FComposition& Canvas;
 		std::span<const Core::FEffectLayer> Presets;
 		std::string Request;
 		QJsonArray Assets;

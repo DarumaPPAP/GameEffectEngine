@@ -1,3 +1,4 @@
+#include "AssetChecks.h"
 #include "Composition.h"
 #include "McpConnection.h"
 #include "LocalModel.h"
@@ -123,6 +124,23 @@ namespace GEE::Editor
 				else
 				{
 					Painter.drawPolyline(QPolygon{QPoint(-9, 5), QPoint(0, -5), QPoint(9, 5)});
+				}
+			}
+			else if (const FSolidShape* Solid = std::get_if<FSolidShape>(&Layer.Shape))
+			{
+				Painter.setPen(QPen(QColor("#99d7ff"), 1.2));
+				if (Solid->Kind == ESolidKind::Sphere)
+				{
+					Painter.drawEllipse(QPointF(), 10., 10.);
+					Painter.drawEllipse(QPointF(), 4., 10.);
+				}
+				else
+				{
+					const int Top = Solid->Kind == ESolidKind::Cone ? 0 : 9;
+					Painter.drawLine(-9, 7, -Top, -8);
+					Painter.drawLine(9, 7, Top, -8);
+					Painter.drawEllipse(QPoint(0, 7), 9, 3);
+					Painter.drawEllipse(QPoint(0, -8), Top, Top / 3);
 				}
 			}
 			else if (!Arc && std::holds_alternative<FSingleEmission>(Layer.Emission))
@@ -658,7 +676,8 @@ namespace GEE::Editor
 					Add->setObjectName("Preset");
 					const std::string& Id = Layer.LayerId.Value;
 					BindText(Add, Id == "sparks" ? "Sparks" : Id == "ring" ? "Ring" : Id == "flash" ? "Flash" :
-					    Id == "sector" ? "Sector" : Id == "arcs" ? "Arcs" : Id == "plane" ? "Plane" : Id == "line" ? "Line" : "Polyline");
+					    Id == "sector" ? "Sector" : Id == "arcs" ? "Arcs" : Id == "plane" ? "Plane" : Id == "line" ? "Line" :
+					    Id == "sphere" ? "Sphere" : Id == "cylinder" ? "Cylinder" : Id == "cone" ? "Cone" : "Polyline");
 					Add->setIcon(PresetIcon(Layer));
 					Add->setIconSize(QSize(24, 24));
 					PresetButtons.append(Add);
@@ -695,6 +714,19 @@ namespace GEE::Editor
 				Example(ESpatialPreset::Projectile, "Projectile");
 				Example(ESpatialPreset::Beam, "Beam");
 				Example(ESpatialPreset::Aura, "Aura");
+				QPushButton* MeshButton = BindText(new QPushButton, "ImportMesh");
+				MeshButton->setObjectName("ImportMesh");
+				List->addWidget(MeshButton);
+				connect(MeshButton, &QPushButton::clicked, this, &FEditor::ImportMesh);
+				QPushButton* Reload = BindText(new QPushButton, "ReloadAssets");
+				Reload->setObjectName("ReloadAssets");
+				List->addWidget(Reload);
+				connect(Reload, &QPushButton::clicked, this, [this]()
+				{
+					Stop();
+					LoadAssets();
+					Refresh();
+				});
 				List->addStretch();
 				Library->addWidget(BindText(new QLabel, "PresetHint"));
 			}
@@ -905,7 +937,12 @@ namespace GEE::Editor
 				Number("transform.rotation.x", "RotationX");
 				Number("transform.rotation.y", "RotationY");
 				Number("transform.rotation.z", "RotationZ");
+				Number("motion.spin.x", "SpinX");
+				Number("motion.spin.y", "SpinY");
 				Number("motion.spin.z", "Spin");
+				Number("motion.acceleration.x", "AccelerationX");
+				Number("motion.acceleration.y", "AccelerationY");
+				Number("motion.acceleration.z", "AccelerationZ");
 				Number("shape.radius", "Radius");
 				Number("shape.width", "Stroke");
 				Number("shape.angle", "Angle");
@@ -926,6 +963,7 @@ namespace GEE::Editor
 				ChoiceRow("shape.uv", "RibbonUV");
 				Number("surface.uvSpeed.x", "SpeedU");
 				Number("surface.uvSpeed.y", "SpeedV");
+				Number("surface.uvSpin", "SpinUV");
 				Number("shape.stretch", "Stretch");
 				Number("emit.life.min", "LifeMin");
 				Number("emit.life.max", "LifeMax");
@@ -944,21 +982,80 @@ namespace GEE::Editor
 				{
 					ApplyCommand(FSet{Target(), "surface.blend", "blend", static_cast<EBlendMode>(Index)});
 				});
-				Image->setObjectName("Image");
-				Image->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
-				Form->addRow(BindText(new QLabel, "Image"), Image);
+				const auto AssetRow = [&](QComboBox* Box, const char* Name, const char* Key)
+				{
+					Box->setObjectName(Name);
+					Box->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+					Form->addRow(BindText(new QLabel, Key), Box);
+					connect(Box, &QComboBox::activated, this, [this, Box](int Index)
+					{
+						const std::string Id = Box->itemData(Index).toString().toStdString();
+						if (!Id.empty() && !CanUseAsset(*Session, *Canvas, {Id}))
+						{
+							Status("InvalidAssets");
+							Inspect();
+							return;
+						}
+						const FEffectSurface& Surface = SelectedLayer().Surface;
+						if (Box == Noise && (Id.empty() || !Surface.Dissolve))
+						{
+							std::optional<FDissolveSettings> Next;
+							if (!Id.empty())
+							{
+								Next = FDissolveSettings{{Id}, .5, .05, {1, .5, .1}};
+							}
+							ApplyCommand(FSurfaceOptions{Target(), Surface.Sheet, Next});
+							return;
+						}
+						const char* Property = Box == Noise ? "surface.dissolve.noise" : Box == Mask ? "surface.mask" :
+						                       Box == Mesh ? "shape.asset" : "surface.image";
+						ApplyCommand(FSet{Target(), Property, "assetId", Id.empty() ? FValue{} : FValue{Id}});
+					});
+				};
+				AssetRow(Mesh, "Mesh", "Mesh");
+				AssetRow(Image, "Image", "Image");
 				Import->setObjectName("Import");
 				Form->addRow(BindText(Import, "Import"));
-				connect(Import, &QPushButton::clicked, this, &FEditor::ImportImage);
-				connect(Image, &QComboBox::activated, this, [this](int Index)
+				connect(Import, &QPushButton::clicked, this, [this]() { ImportImage(EImageSlot::Image); });
+				Sheet->setObjectName("Sheet");
+				Form->addRow(BindText(Sheet, "Sheet"));
+				connect(Sheet, &QCheckBox::clicked, this, [this](bool bOn)
 				{
-					FValue Value;
-					if (Index > 0)
+					const FEffectSurface& Surface = SelectedLayer().Surface;
+					std::optional<FSpriteSheet> Next;
+					if (bOn)
 					{
-						Value = Image->itemData(Index).toString().toStdString();
+						Next = FSpriteSheet{1, 1, 0, 1, 12, true};
 					}
-					ApplyCommand(FSet{Target(), "surface.image", "assetId", Value});
+					ApplyCommand(FSurfaceOptions{Target(), Next, Surface.Dissolve});
 				});
+				Number("surface.sheet.columns", "SheetColumns");
+				Number("surface.sheet.rows", "SheetRows");
+				Number("surface.sheet.start", "SheetStart");
+				Number("surface.sheet.count", "SheetCount");
+				Number("surface.sheet.fps", "SheetSpeed");
+				LoopSheet->setObjectName("LoopSheet");
+				Form->addRow(BindText(LoopSheet, "LoopSheet"));
+				connect(LoopSheet, &QCheckBox::clicked, this, [this](bool bOn)
+				{
+					ApplyCommand(FSet{Target(), "surface.sheet.loop", "bool", bOn});
+				});
+				AssetRow(Mask, "Mask", "Mask");
+				Form->addRow(BindText(ImportMask, "ImportMask"));
+				connect(ImportMask, &QPushButton::clicked, this, [this]() { ImportImage(EImageSlot::Mask); });
+				AssetRow(Noise, "Noise", "Noise");
+				Form->addRow(BindText(ImportNoise, "ImportNoise"));
+				connect(ImportNoise, &QPushButton::clicked, this, [this]() { ImportImage(EImageSlot::Noise); });
+				Number("surface.dissolve.threshold", "Threshold");
+				Number("surface.dissolve.edge", "EdgeWidth");
+				Number("surface.dissolve.edgeColor.r", "EdgeRed");
+				Number("surface.dissolve.edgeColor.g", "EdgeGreen");
+				Number("surface.dissolve.edgeColor.b", "EdgeBlue");
+			}
+
+			const FEffectLayer& SelectedLayer() const
+			{
+				return *std::ranges::find(Document().Layers, Target(), &FEffectLayer::LayerId);
 			}
 
 			void InspectDetails(const FEffectLayer& Layer, bool bLocked)
@@ -1059,7 +1156,7 @@ namespace GEE::Editor
 					    bInteger ? std::get<std::uint32_t>(Item.Value) : std::get<double>(Item.Value));
 					Row.Field->setEnabled(Item.bEditable);
 					if (Item.Id.starts_with("transform.") || Item.Id == "shape.radius" || Item.Id == "shape.width" ||
-					    Item.Id == "shape.angle" || Item.Id.starts_with("shape.trim.") || Item.Id.starts_with("shape.source.trim."))
+					    Item.Id == "shape.angle" || Item.Id == "surface.dissolve.threshold" || Item.Id.starts_with("shape.trim.") || Item.Id.starts_with("shape.source.trim."))
 					{
 						AddTrack(Row.Id, Row.Label->text());
 					}
@@ -1077,23 +1174,49 @@ namespace GEE::Editor
 				Facing->setEnabled(!bLocked);
 				Blend->setEnabled(!bLocked);
 				Import->setEnabled(!bLocked);
-				Image->setEnabled(!bLocked);
-				Image->clear();
-				Image->addItem(Strings.Text("None"));
-				for (const FEffectAsset& Asset : Document().Assets)
+				ImportMask->setEnabled(!bLocked);
+				ImportNoise->setEnabled(!bLocked);
+				const FEffectSurface& Surface = Layer.Surface;
+				Sheet->setEnabled(!bLocked && Surface.ImageId.has_value());
+				Sheet->setChecked(Surface.Sheet.has_value());
+				Details->setRowVisible(LoopSheet, Sheet->isChecked());
+				LoopSheet->setEnabled(!bLocked);
+				LoopSheet->setChecked(Surface.Sheet && Surface.Sheet->bLoop);
+				const FMeshShape* Shape = std::get_if<FMeshShape>(&Layer.Shape);
+				Details->setRowVisible(Mesh, Shape != nullptr);
+				const auto Fill = [&](QComboBox* Box, const std::optional<FAssetId>& Id)
 				{
-					if (Asset.Kind == EAssetKind::Image)
+					Box->setEnabled(!bLocked);
+					Box->clear();
+					if (Box != Mesh)
 					{
-						Image->addItem(QString::fromStdString(Asset.Name), QString::fromStdString(Asset.AssetId.Value));
-						if (Layer.Surface.ImageId == Asset.AssetId)
+						Box->addItem(Strings.Text("None"));
+					}
+					for (const FEffectAsset& Asset : Document().Assets)
+					{
+						if ((Box == Mesh) != (Asset.Kind == EAssetKind::Mesh))
 						{
-							Image->setCurrentIndex(Image->count() - 1);
+							continue;
+						}
+						const QString Label = QString::fromStdString(Asset.Name);
+						Box->addItem(Canvas->HasAsset(Asset.AssetId) ? Label : "⚠ " + Label, QString::fromStdString(Asset.AssetId.Value));
+						Box->setItemData(Box->count() - 1, QString::fromStdString(Asset.RelativePath), Qt::ToolTipRole);
+						if (Id == Asset.AssetId)
+						{
+							Box->setCurrentIndex(Box->count() - 1);
 						}
 					}
+				};
+				Fill(Image, Surface.ImageId);
+				Fill(Mask, Surface.MaskId);
+				Fill(Noise, Surface.Dissolve ? Surface.Dissolve->NoiseId : FAssetId{});
+				if (Shape)
+				{
+					Fill(Mesh, Shape->AssetId);
 				}
 			}
 
-			void ImportImage()
+			void ImportImage(EImageSlot Slot)
 			{
 				Stop();
 				const QString Path = QFileDialog::getOpenFileName(this, Strings.Text("Import"), {}, "PNG (*.png)");
@@ -1115,7 +1238,13 @@ namespace GEE::Editor
 				}
 				const std::string Id = "image-" + QUuid::createUuid().toString(QUuid::WithoutBraces).toStdString();
 				const FEffectAsset Asset{{Id}, QFileInfo(Path).fileName().toStdString(), EAssetKind::Image, "assets/" + Id + ".png"};
-				const FEditResult Result = Session->ImportImage(Asset, std::filesystem::path(Path.toStdWString()));
+				const std::optional<FSpriteSheet>& Grid = SelectedLayer().Surface.Sheet;
+				if (Slot == EImageSlot::Image && Grid && !Grid->CanDivide(std::uint32_t(Source.width()), std::uint32_t(Source.height())))
+				{
+					Status("InvalidSheet");
+					return;
+				}
+				const FEditResult Result = Session->ImportImage(Asset, std::filesystem::path(Path.toStdWString()), Slot);
 				if (Result)
 				{
 					Canvas->AddImage(Asset.AssetId, Source);
@@ -1127,40 +1256,97 @@ namespace GEE::Editor
 				}
 			}
 
-			void LoadImages()
+			void ImportMesh()
 			{
-				Canvas->ClearImages();
-				QStringList Missing;
+				Stop();
+				const QString Path = QFileDialog::getOpenFileName(this, Strings.Text("ImportMesh"), {}, "OBJ (*.obj)");
+				if (Path.isEmpty())
+				{
+					return;
+				}
+				FMeshVertices Vertices = ReadMesh(Path);
+				if (Vertices.empty())
+				{
+					Status("InvalidMesh");
+					return;
+				}
+				if (bNeedsPath && !Save(false))
+				{
+					return;
+				}
+				const std::string Id = "mesh-" + QUuid::createUuid().toString(QUuid::WithoutBraces).toStdString();
+				const FEffectAsset Asset{{Id}, QFileInfo(Path).fileName().toStdString(), EAssetKind::Mesh, "assets/" + Id + ".obj"};
+				FEffectLayer Layer = Presets[5];
+				Layer.Name = Asset.Name;
+				Layer.EndTimeSeconds = Document().DurationSeconds;
+				const FEditResult Result = Session->ImportMesh(Asset, std::filesystem::path(Path.toStdWString()), std::move(Layer));
+				if (Result)
+				{
+					Canvas->AddMesh(Asset.AssetId, std::move(Vertices));
+					Refresh();
+				}
+				else
+				{
+					Status("Asset");
+				}
+			}
+
+			void LoadAssets()
+			{
+				Canvas->ClearAssets();
+				const std::expected<std::vector<FMissingAsset>, FDocumentError> Missing = Session->InspectAssets();
+				if (!Missing)
+				{
+					ShowFailure(this, Strings, Missing.error());
+					return;
+				}
+				QStringList Invalid;
 				for (const FEffectAsset& Asset : Document().Assets)
 				{
-					if (Asset.Kind != EAssetKind::Image)
+					const QString Path = QString::fromStdWString((Session->FilePath().parent_path() / Asset.RelativePath).wstring());
+					if (!std::ranges::contains(*Missing, Asset.AssetId, &FMissingAsset::AssetId))
 					{
-						continue;
-					}
-					const std::filesystem::path Path = Session->FilePath().parent_path() / Asset.RelativePath;
-					QImageReader Reader(QString::fromStdWString(Path.wstring()), "png");
-					Reader.setAutoDetectImageFormat(false);
-					const QImage Source = Reader.read();
-					if (Source.isNull())
-					{
-						QStringList Users;
-						for (const FEffectLayer& Layer : Document().Layers)
+						if (Asset.Kind == EAssetKind::Mesh)
 						{
-							if (Layer.Surface.ImageId == Asset.AssetId)
+							FMeshVertices Vertices = ReadMesh(Path);
+							if (!Vertices.empty())
 							{
-								Users.append(QString::fromStdString(Layer.Name));
+								Canvas->AddMesh(Asset.AssetId, std::move(Vertices));
 							}
 						}
-						Missing.append(QString::fromStdString(Asset.AssetId.Value) + "  " + Users.join(", "));
+						else
+						{
+							QImageReader Reader(Path, "png");
+							Reader.setAutoDetectImageFormat(false);
+							const QImage Source = Reader.read();
+							if (!Source.isNull())
+							{
+								Canvas->AddImage(Asset.AssetId, Source);
+							}
+						}
 					}
-					else
+					const bool bMissing = !Canvas->HasAsset(Asset.AssetId);
+					QStringList Users;
+					for (const FEffectLayer& Layer : Document().Layers)
 					{
-						Canvas->AddImage(Asset.AssetId, Source);
+						const FEffectSurface& Surface = Layer.Surface;
+						const FMeshShape* Shape = std::get_if<FMeshShape>(&Layer.Shape);
+						const bool bUsed = Surface.ImageId == Asset.AssetId || Surface.MaskId == Asset.AssetId ||
+						    (Surface.Dissolve && Surface.Dissolve->NoiseId == Asset.AssetId) || (Shape && Shape->AssetId == Asset.AssetId);
+						if ((bMissing && bUsed) || (Surface.ImageId == Asset.AssetId && Surface.Sheet &&
+						    !Canvas->CanDivide(Asset.AssetId, *Surface.Sheet)))
+						{
+							Users.append(QString::fromStdString(Layer.Name));
+						}
+					}
+					if (bMissing || !Users.isEmpty())
+					{
+						Invalid.append(QString::fromStdString(Asset.RelativePath) + "  " + Users.join(", "));
 					}
 				}
-				if (!Missing.isEmpty())
+				if (!Invalid.isEmpty())
 				{
-					QMessageBox::warning(this, Strings.Text("Image"), Strings.Text("InvalidImage") + "\n" + Missing.join("\n"));
+					QMessageBox::warning(this, Strings.Text("ReloadAssets"), Strings.Text("InvalidAssets") + "\n" + Invalid.join("\n"));
 				}
 			}
 
@@ -1171,7 +1357,10 @@ namespace GEE::Editor
 				const FBurstEmission* Burst = std::get_if<FBurstEmission>(&Layer.Emission);
 				const FArcShape* Arc = std::get_if<FArcShape>(&Layer.Shape);
 				const FLineShape* Line = std::get_if<FLineShape>(&Layer.Shape);
-				const QString Shape = Arc ? Strings.Text(Arc->Kind == EArcKind::Ring ? "Ring" :
+				const FSolidShape* Solid = std::get_if<FSolidShape>(&Layer.Shape);
+				const QString Shape = Solid ? Strings.Text(Solid->Kind == ESolidKind::Sphere ? "Sphere" :
+				    Solid->Kind == ESolidKind::Cylinder ? "Cylinder" : "Cone") :
+				    std::holds_alternative<FMeshShape>(Layer.Shape) ? Strings.Text("Mesh") : Arc ? Strings.Text(Arc->Kind == EArcKind::Ring ? "Ring" :
 				    Arc->Kind == EArcKind::Circle ? "Circle" : "Sector") :
 				    Line ? Strings.Text(Line->Kind == ELineKind::Line ? "Line" : "Polyline") :
 				    std::holds_alternative<FRibbonShape>(Layer.Shape) ? Strings.Text("Ribbon") : Strings.Text("Plane");
@@ -1506,6 +1695,34 @@ namespace GEE::Editor
 
 			void ApplyCommand(const FCommand& Command)
 			{
+				if (const FSet* Set = std::get_if<FSet>(&Command))
+				{
+					if (Set->Property == "surface.sheet.columns" || Set->Property == "surface.sheet.rows" ||
+					    Set->Property == "surface.image")
+					{
+						const FEffectSurface& Surface = SelectedLayer().Surface;
+						if (Surface.Sheet)
+						{
+							FSpriteSheet Grid = *Surface.Sheet;
+							FAssetId Id = *Surface.ImageId;
+							if (Set->Property == "surface.image")
+							{
+								const std::string* ImageId = std::get_if<std::string>(&Set->Value);
+								Id.Value = ImageId ? *ImageId : "";
+							}
+							else
+							{
+								(Set->Property == "surface.sheet.columns" ? Grid.Columns : Grid.Rows) = std::get<std::uint32_t>(Set->Value);
+							}
+							if (!CanUseAsset(*Session, *Canvas, Id, &Grid))
+							{
+								Status("InvalidSheet");
+								Inspect();
+								return;
+							}
+						}
+					}
+				}
 				Finish(Session->Edit(std::span<const FCommand>(&Command, 1)));
 			}
 
@@ -1513,10 +1730,10 @@ namespace GEE::Editor
 			{
 				const std::size_t Before = Document().Assets.size();
 				const FEditResult Result = Session->Redo();
-				// 別名保存で画像一覧を再構築した後は、取り消し中の素材が未読込になる。
-				if (Result && Document().Assets.size() > Before && !Canvas->HasImage(Document().Assets.back().AssetId))
+				// 別名保存で素材一覧を再構築した後は、取り消し中の素材が未読込になる。
+				if (Result && Document().Assets.size() > Before && !Canvas->HasAsset(Document().Assets.back().AssetId))
 				{
-					LoadImages();
+					LoadAssets();
 				}
 				Finish(Result);
 			}
@@ -1764,7 +1981,7 @@ namespace GEE::Editor
 					}
 					if (Mcp.IsAllowed() && !Remote)
 					{
-						Remote.emplace(*Session, Presets);
+						Remote.emplace(*Session, *Canvas, Presets);
 					}
 					UpdateProposal();
 				};
@@ -2062,7 +2279,7 @@ namespace GEE::Editor
 				if (!Path.isEmpty())
 				{
 					bNeedsPath = false;
-					LoadImages();
+					LoadAssets();
 					Remember(Path);
 				}
 				Refresh();
@@ -2198,12 +2415,12 @@ namespace GEE::Editor
 			{
 				EndConnections();
 				Session = std::make_unique<FEditSession>(std::move(Loaded));
-				Local.emplace(*Session, Presets);
+				Local.emplace(*Session, *Canvas, Presets);
 				if (!Document().Layers.empty())
 				{
 					Session->Select({Document().Layers.front().LayerId}).value();
 				}
-				LoadImages();
+				LoadAssets();
 				bNeedsPath = bRequireSaveAs;
 				Perspective->setChecked(true);
 				Canvas->ResetCamera();
@@ -2276,15 +2493,6 @@ namespace GEE::Editor
 					ShowFailure(this, Strings, Next.error());
 					return;
 				}
-				for (const FEffectLayer& Layer : Next->Document.Layers)
-				{
-					if (!std::holds_alternative<FArcShape>(Layer.Shape) && !std::holds_alternative<FPlaneShape>(Layer.Shape) &&
-					    !std::holds_alternative<FLineShape>(Layer.Shape) && !std::holds_alternative<FRibbonShape>(Layer.Shape))
-					{
-						QMessageBox::warning(this, Strings.Text("Open"), Strings.Text("Unsupported"));
-						return;
-					}
-				}
 				const bool bSample = QFileInfo(Path) == QFileInfo(SamplePath());
 				Activate(std::move(*Next), bSample);
 				if (!bSample)
@@ -2320,6 +2528,13 @@ namespace GEE::Editor
 			QComboBox* Blend = new QComboBox;
 			QComboBox* Facing = new QComboBox;
 			QComboBox* Image = new QComboBox;
+			QComboBox* Mask = new QComboBox;
+			QComboBox* Noise = new QComboBox;
+			QComboBox* Mesh = new QComboBox;
+			QCheckBox* Sheet = new QCheckBox;
+			QCheckBox* LoopSheet = new QCheckBox;
+			QPushButton* ImportMask = new QPushButton;
+			QPushButton* ImportNoise = new QPushButton;
 			QPushButton* Import = new QPushButton;
 			QStackedWidget* Pages = new QStackedWidget;
 			QStackedWidget* ControlPages = nullptr;
@@ -2339,7 +2554,7 @@ namespace GEE::Editor
 			QLineEdit* Search = new QLineEdit;
 			QList<QPushButton*> PresetButtons;
 			QPushButton* Compare = new QPushButton;
-			const std::array<FEffectLayer, 8> Presets = BuiltInPresets();
+			const std::array<FEffectLayer, 11> Presets = BuiltInPresets();
 			std::unique_ptr<FEditSession> Session;
 			bool bNeedsPath = true;
 			AI::FMcpConnection Mcp;

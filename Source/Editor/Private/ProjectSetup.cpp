@@ -96,9 +96,9 @@ namespace GEE::Editor
 		return Document;
 	}
 
-	std::array<FEffectLayer, 8> BuiltInPresets()
+	std::array<FEffectLayer, 11> BuiltInPresets()
 	{
-		std::array<FEffectLayer, 8> Layers{};
+		std::array<FEffectLayer, 11> Layers{};
 		for (FEffectLayer& Layer : Layers)
 		{
 			Layer.bIsVisible = true;
@@ -178,6 +178,17 @@ namespace GEE::Editor
 		Polyline.Name = "折れ線";
 		Polyline.Shape = FLineShape{ELineKind::Polyline, {{-0.5, 0, 0}, {0, 0.5, 0}, {0.5, 0, 0}}, 0.04, {0, 1}, 1};
 		Polyline.Surface.Color = Line.Surface.Color;
+		constexpr const char* Names[] = {"球", "円柱", "円錐"};
+		constexpr const char* Ids[] = {"sphere", "cylinder", "cone"};
+		for (std::size_t I = 0; I < 3; ++I)
+		{
+			FEffectLayer& Solid = Layers[I + 8];
+			Solid.LayerId.Value = Ids[I];
+			Solid.Name = Names[I];
+			Solid.Shape = FSolidShape{static_cast<ESolidKind>(I)};
+			Solid.Surface.Blend = EBlendMode::Alpha;
+			Solid.Surface.Color = {1, 1, 1};
+		}
 		return Layers;
 	}
 

@@ -40,29 +40,57 @@ namespace GEE::Application
 		return Persistence::InspectAssets(State);
 	}
 
-	FEditResult FEditSession::ImportImage(FEffectAsset Asset, const std::filesystem::path& Source)
+	FEditResult FEditSession::ImportImage(FEffectAsset Asset, const std::filesystem::path& Source, EImageSlot Slot)
 	{
 		if (Selection.size() != 1 || FilePath().empty() || Asset.Kind != EAssetKind::Image)
 		{
 			return Failure("保存済み作品の一層を選択してください");
 		}
-		const FCommand Assign = FSet{Selection.back(), "surface.image", "assetId", Asset.AssetId.Value};
+		FCommand Assign = FSet{Selection.back(), Slot == EImageSlot::Mask ? "surface.mask" : "surface.image",
+		                       "assetId", Asset.AssetId.Value};
+		if (Slot == EImageSlot::Noise)
+		{
+			const FEffectSurface& Surface = std::ranges::find(Document().Layers, Selection.back(), &FEffectLayer::LayerId)->Surface;
+			if (Surface.Dissolve)
+			{
+				Assign = FSet{Selection.back(), "surface.dissolve.noise", "assetId", Asset.AssetId.Value};
+			}
+			else
+			{
+				Assign = FSurfaceOptions{Selection.back(), Surface.Sheet, FDissolveSettings{Asset.AssetId, .5, .05, {1, .5, .1}}};
+			}
+		}
+		return ImportAsset(std::move(Asset), Source, Assign);
+	}
+
+	FEditResult FEditSession::ImportMesh(FEffectAsset Asset, const std::filesystem::path& Source, FEffectLayer Layer)
+	{
+		if (FilePath().empty() || Asset.Kind != EAssetKind::Mesh)
+		{
+			return Failure("保存済みの作品とメッシュが必要です");
+		}
+		Layer.Shape = FMeshShape{Asset.AssetId};
+		return ImportAsset(std::move(Asset), Source, FAdd{std::move(Layer)});
+	}
+
+	FEditResult FEditSession::ImportAsset(FEffectAsset Asset, const std::filesystem::path& Source, const FCommand& Assign)
+	{
 		std::expected<FChanges, FValidationError> Changes =
 		    Prepare(Document(), Scope(), EMode::Manual, {&Assign, 1}, Sequence);
 		if (!Changes)
 		{
 			return std::unexpected(Changes.error());
 		}
-		Changes->ImportedImage = std::move(Asset);
+		Changes->ImportedAsset = std::move(Asset);
 		// パスと参照、ロックを検査してからファイルを作る。Undo でも素材自体は残す。
 		FEditResult Check = Apply(State.Document, *Changes, Locks, false, true);
 		if (!Check)
 		{
 			return Check;
 		}
-		if (!Persistence::CopyImage(Source, FilePath().parent_path(), *Changes->ImportedImage))
+		if (!Persistence::CopyAsset(Source, FilePath().parent_path(), *Changes->ImportedAsset))
 		{
-			return Failure("画像を素材フォルダへコピーできません");
+			return Failure("ファイルを素材フォルダへコピーできません");
 		}
 		return Commit(*Changes);
 	}
@@ -131,6 +159,11 @@ namespace GEE::Application
 	FEditResult FEditSession::CheckAssets(const FChanges& Changes, bool bProposal) const
 	{
 		std::vector<FAssetId> Required;
+		if (Changes.Surface && Changes.Surface->After.Dissolve &&
+		    Changes.Surface->After.Dissolve != Changes.Surface->Before.Dissolve)
+		{
+			Required.push_back(Changes.Surface->After.Dissolve->NoiseId);
+		}
 		for (const FFieldChange& Change : Changes.Fields)
 		{
 			if (Change.After.Unit == "assetId" && std::holds_alternative<std::string>(Change.After.Value))
