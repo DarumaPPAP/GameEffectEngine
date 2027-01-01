@@ -1,6 +1,7 @@
 #pragma once
 #include "Composition.h"
 #include "EditSession.h"
+#include "MeshGeometry.h"
 #include <QImage>
 #include <QImageReader>
 #include <QSize>
@@ -12,7 +13,7 @@
 
 namespace GEE::Editor
 {
-	/** 割当時は PNG の復号、シート編集時は表示中と再読込後の両方の寸法を検査する。描画中には呼ばない。 */
+	/** 割当時は PNG と OBJ の読込、シート編集時は表示中と再読込後の両方の寸法を検査する。描画中には呼ばない。 */
 	inline bool CanUseAsset(const Application::FEditSession& Session, const FComposition& Canvas,
 	                        const Core::FAssetId& Id, const Core::FSpriteSheet* Sheet = nullptr)
 	{
@@ -26,10 +27,6 @@ namespace GEE::Editor
 		{
 			return false;
 		}
-		if (Asset->Kind != Core::EAssetKind::Image)
-		{
-			return true;
-		}
 		// 手動編集でもファイルを開く前に作品外へのリンクを拒否する。
 		const std::expected<std::vector<Persistence::FMissingAsset>, Persistence::FDocumentError> Missing =
 		    Session.InspectAssets();
@@ -38,6 +35,10 @@ namespace GEE::Editor
 			return false;
 		}
 		const QString Path = QString::fromStdWString((Session.FilePath().parent_path() / Asset->RelativePath).wstring());
+		if (Asset->Kind == Core::EAssetKind::Mesh)
+		{
+			return !ReadMesh(Path).empty();
+		}
 		QImageReader Reader(Path, "png");
 		Reader.setAutoDetectImageFormat(false);
 		if (!Sheet)

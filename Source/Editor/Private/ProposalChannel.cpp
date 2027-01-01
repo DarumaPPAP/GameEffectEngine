@@ -399,11 +399,28 @@ namespace GEE::Editor
 			return Failure;
 		}
 		const FChanges& Candidate = *Session.Candidate(false);
-		// 読込後から依頼開始までに破損した PNG は、登録済みでも新たに割り当てない。
+		// 読込後から依頼開始までに破損した素材は、登録済みでも新たに割り当てない。
 		for (const FFieldChange& Field : Candidate.Fields)
 		{
 			const std::string* AssetId = std::get_if<std::string>(&Field.After.Value);
 			if (Field.After.Unit == "assetId" && AssetId && !CanUseAsset(Session, Canvas, {*AssetId}))
+			{
+				Discard();
+				return Reject("missingAsset", "Unable to read the assigned asset");
+			}
+		}
+		for (const FLayerChange& Change : Candidate.Layers)
+		{
+			if (!Change.bAdded)
+			{
+				continue;
+			}
+			const FEffectSurface& Surface = Change.Layer.Surface;
+			const FMeshShape* Mesh = std::get_if<FMeshShape>(&Change.Layer.Shape);
+			if ((Surface.ImageId && !CanUseAsset(Session, Canvas, *Surface.ImageId)) ||
+			    (Surface.MaskId && !CanUseAsset(Session, Canvas, *Surface.MaskId)) ||
+			    (Surface.Dissolve && !CanUseAsset(Session, Canvas, Surface.Dissolve->NoiseId)) ||
+			    (Mesh && !CanUseAsset(Session, Canvas, Mesh->AssetId)))
 			{
 				Discard();
 				return Reject("missingAsset", "Unable to read the assigned asset");
