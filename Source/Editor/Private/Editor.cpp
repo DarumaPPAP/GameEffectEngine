@@ -89,6 +89,7 @@
 #include <expected>
 #include <filesystem>
 #include <memory>
+#include <map>
 #include <string>
 #include <utility>
 #include <variant>
@@ -353,6 +354,10 @@ namespace GEE::Editor
 				Remove->setObjectName("Remove");
 				Up->setObjectName("MoveUp");
 				Down->setObjectName("MoveDown");
+				PropertyLocks = BindText(Edit->addMenu(QString()), "PropertyLocks", "title");
+				PropertyLocks->setObjectName("PropertyLocks");
+				PropertyLocks->setEnabled(false);
+				connect(PropertyLocks, &QMenu::aboutToShow, this, &FEditor::ListPropertyLocks);
 				View = BindText(menuBar()->addMenu(QString()), "Window", "title");
 				QMenu* Preferences = BindText(menuBar()->addMenu(QString()), "Preferences", "title");
 				QMenu* Languages = BindText(Preferences->addMenu(QString()), "Language", "title");
@@ -909,6 +914,13 @@ namespace GEE::Editor
 				Tools->addWidget(Nodes);
 				Form->addRow(Tools);
 				connect(Nodes, &QPushButton::clicked, this, &FEditor::ShowNodes);
+				connect(Attribute, &QComboBox::currentIndexChanged, this, [this](int Index)
+				{
+					if (Index >= 0)
+					{
+						Curve->setEnabled(Attribute->itemData(Index, Qt::UserRole + 1).toBool());
+					}
+				});
 				connect(Curve, &QPushButton::clicked, this, [this]()
 				{
 					Stop();
@@ -1104,6 +1116,8 @@ namespace GEE::Editor
 				{
 					const bool bKeys = std::ranges::contains(Layer.Tracks, Id, &FEffectTrack::PropertyId);
 					Attribute->addItem((bKeys ? "◆ " : "") + Caption, QString(Id));
+					const bool bEditable = !bLocked && !std::ranges::contains(Session->Scope().Locks, FLock{Layer.LayerId, Id});
+					Attribute->setItemData(Attribute->count() - 1, bEditable, Qt::UserRole + 1);
 				};
 				AddTrack("surface.opacity", Strings.Text("Opacity"));
 				AddTrack("surface.emission", Strings.Text("Intensity"));
@@ -1200,7 +1214,7 @@ namespace GEE::Editor
 					}
 				}
 				Attribute->setCurrentIndex(std::max(0, Attribute->findData(Previous)));
-				Curve->setEnabled(!bLocked);
+				Curve->setEnabled(Attribute->currentData(Qt::UserRole + 1).toBool());
 				const FPlaneShape* Plane = std::get_if<FPlaneShape>(&Layer.Shape);
 				Details->setRowVisible(Facing, Plane != nullptr);
 				Facing->clear();
@@ -1429,6 +1443,32 @@ namespace GEE::Editor
 				ApplyCommand(FMove{Target(), static_cast<std::size_t>(Rows->currentRow() + Offset)});
 			}
 
+			void ListPropertyLocks()
+			{
+				PropertyLocks->clear();
+				const FScope Scope = Session->Scope();
+				const FEffectLayer& Layer = SelectedLayer();
+				for (const FProperty& Item : Properties(Layer, Scope))
+				{
+					const auto Field = Fields.find(Item.Id);
+					if (Field == Fields.end())
+					{
+						continue;
+					}
+					const QLabel* Label = qobject_cast<QLabel*>(Details->labelForField(Field->second));
+					const QString Caption = Label ? Label->text() : Field->second->property("text").toString();
+					QAction* Action = PropertyLocks->addAction(Caption);
+					Action->setObjectName(QString::fromStdString(Item.Id));
+					Action->setCheckable(true);
+					const FLock Lock{Layer.LayerId, Item.Id};
+					Action->setChecked(std::ranges::contains(Scope.Locks, Lock));
+					connect(Action, &QAction::triggered, this, [this, Lock](bool bOn)
+					{
+						Finish(Session->SetLock(Lock, bOn));
+					});
+				}
+			}
+
 			void BuildMultiple()
 			{
 				QScrollArea* Scroll = new QScrollArea;
@@ -1498,7 +1538,12 @@ namespace GEE::Editor
 						}
 						Shared = Value;
 					}
-					Row.Field->setEnabled(!bLocked);
+					const FScope Scope = Session->Scope();
+					const bool bProtected = std::ranges::any_of(Scope.Locks, [&](const FLock& Lock)
+					{
+						return Lock.Property == Row.Id && std::ranges::contains(Scope.Selection, Lock.Target);
+					});
+					Row.Field->setEnabled(!bLocked && !bProtected);
 					Row.Field->setText(Shared ? QString::number(*Shared, 'g', 15) : QString());
 				}
 			}
@@ -1527,6 +1572,21 @@ namespace GEE::Editor
 				Form->addRow(BindText(new QLabel, "Layer"), Name);
 				Form->addRow(BindText(Visible, "Visible"), BindText(Locked, "Lock"));
 				BuildDetails(Form);
+				// 既存の設定欄を辞書のIDで引き、言語切替後も同じ項目を保護する。
+				Fields = {{"name", Name}, {"visible", Visible}, {"emit.count", Count},
+				    {"transform.scale.x", ScaleX}, {"transform.scale.y", ScaleY}, {"transform.scale.z", ScaleZ},
+				    {"surface.emission", Intensity}, {"surface.color.r", Red}, {"surface.color.g", Green},
+				    {"surface.color.b", Blue}, {"surface.blend", Blend}, {"shape.facing", Facing},
+				    {"surface.image", Image}, {"surface.mask", Mask}, {"surface.dissolve.noise", Noise},
+				    {"surface.sheet.loop", LoopSheet}, {"shape.asset", Mesh}, {"shape.source.points", PathButton}};
+				for (const FNumber& Row : Numbers)
+				{
+					Fields.emplace(Row.Id, Row.Field);
+				}
+				for (QComboBox* Box : Choices)
+				{
+					Fields.emplace(Box->objectName().toStdString(), Box);
+				}
 				for (QDoubleSpinBox* Field : {ScaleX, ScaleY, ScaleZ})
 				{
 					Field->setDecimals(6);
@@ -1877,6 +1937,7 @@ namespace GEE::Editor
 					return Lock.Property.empty() && std::ranges::contains(Scope.Selection, Lock.Target);
 				});
 				ControlPages->setCurrentIndex(bMultiple ? 2 : bSelected ? 1 : 0);
+				PropertyLocks->setEnabled(bSelected && !bMultiple && !bLocked);
 				Duplicate->setEnabled(bSelected);
 				Remove->setEnabled(bSelected && !bLocked);
 				Up->setEnabled(!bMultiple && bSelected && !bLocked && Rows->currentRow() > 0);
@@ -1916,6 +1977,19 @@ namespace GEE::Editor
 				Set(Red, Layer ? Layer->Surface.Color[0] : 0, Layer && !bLocked);
 				Set(Green, Layer ? Layer->Surface.Color[1] : 0, Layer && !bLocked);
 				Set(Blue, Layer ? Layer->Surface.Color[2] : 0, Layer && !bLocked);
+				if (Layer)
+				{
+					for (const FLock& Lock : Scope.Locks)
+					{
+						if (Lock.Target == Layer->LayerId && Fields.contains(Lock.Property))
+						{
+							Fields.at(Lock.Property)->setEnabled(false);
+						}
+					}
+					Import->setEnabled(Image->isEnabled());
+					ImportMask->setEnabled(Mask->isEnabled());
+					ImportNoise->setEnabled(Noise->isEnabled());
+				}
 				UpdateProposal();
 			}
 
@@ -2591,6 +2665,8 @@ namespace GEE::Editor
 			QComboBox* EmissionMode = new QComboBox;
 			QPushButton* PathButton = new QPushButton;
 			QFormLayout* Details = nullptr;
+			std::map<std::string, QWidget*> Fields;
+			QMenu* PropertyLocks = nullptr;
 			QAction* Duplicate = nullptr;
 			QAction* Remove = nullptr;
 			QAction* Up = nullptr;

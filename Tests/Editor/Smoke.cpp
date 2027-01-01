@@ -1309,6 +1309,40 @@ namespace GEE::Editor
 		{
 			return 4;
 		}
+		// 発生数だけを保護し、別項目の編集、選択の往復、解除を確認する。
+		QMenu* PropertiesMenu = Window.findChild<QMenu*>("PropertyLocks");
+		QDoubleSpinBox* Strength = Window.findChild<QDoubleSpinBox*>("surface.opacity");
+		if (!PropertiesMenu || !Strength || !PropertiesMenu->isEnabled())
+		{
+			return 211;
+		}
+		PropertiesMenu->aboutToShow();
+		QAction* ProtectCount = PropertiesMenu->findChild<QAction*>("emit.count");
+		if (!ProtectCount)
+		{
+			return 212;
+		}
+		ProtectCount->trigger();
+		const double OpacityBefore = Strength->value();
+		Strength->setValue(OpacityBefore == .3 ? .6 : .3);
+		if (Count->isEnabled() || Halve->isEnabled() || !Strength->isEnabled() || Strength->value() == OpacityBefore)
+		{
+			return 213;
+		}
+		Undo->trigger();
+		Rows->setCurrentCell(1, 0);
+		Rows->setCurrentCell(0, 0);
+		PropertiesMenu->aboutToShow();
+		ProtectCount = PropertiesMenu->findChild<QAction*>("emit.count");
+		if (!ProtectCount || !ProtectCount->isChecked() || Count->isEnabled() || Strength->value() != OpacityBefore)
+		{
+			return 214;
+		}
+		ProtectCount->trigger();
+		if (!Count->isEnabled() || !Halve->isEnabled() || Count->value() != Before)
+		{
+			return 215;
+		}
 		// グリッドを消して、視点操作で作品自体の投影が変わることを確認する。
 		Grid->click();
 		const QImage DefaultView = Read();
