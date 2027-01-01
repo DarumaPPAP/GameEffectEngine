@@ -33,6 +33,10 @@
 #include <QMainWindow>
 #include <QMessageBox>
 #include "../../Source/Editor/Private/MeshGeometry.h"
+#include "../../Source/Editor/Private/Composition.h"
+#include <QColor>
+#include <utility>
+#include <variant>
 #include <QFontMetrics>
 #include <QPixmap>
 #include <QPushButton>
@@ -41,6 +45,93 @@
 namespace GEE::Editor
 {
 	int RunProposalTest(QMainWindow& Window, const QString& Directory, const std::function<QImage()>& Read);
+
+	// 同じ描画先で、層内の深度、画像シートの時刻境界、描画予算を順に照合する。
+	static int CheckPreview(FComposition& Preview, const std::function<QImage()>& Read)
+	{
+		using namespace Core;
+		Preview.SetPerspective(false);
+		Preview.ClearAssets();
+		FEffectDocument Document;
+		Document.DocumentId.Value = "preview";
+		Document.Name = "表示確認";
+		Document.Resolution = {640, 480};
+		Document.DurationSeconds = 2;
+		Document.FramesPerSecond = 60;
+		FEffectLayer& Plane = Document.Layers.emplace_back();
+		Plane.LayerId.Value = "plane";
+		Plane.Name = "平面";
+		Plane.bIsVisible = true;
+		Plane.EndTimeSeconds = 2;
+		Plane.Transform.Scale = {1, 1, 1};
+		Plane.Shape = FPlaneShape{EFacing::Camera, 1};
+		Plane.Emission = FRateEmission{2, FPointRegion{}, {1, 1}, {0, 0}, EDirection::Up, EEmissionSpace::World};
+		Plane.Surface.Opacity = 0.5;
+		Plane.Surface.Emission = 1;
+		Plane.Tracks = {{"transform.position.z", ETimeAxis::Seconds, {{{"a"}, 0, 1}, {{"b"}, 0.5, 0}}},
+		                {"surface.color.r", ETimeAxis::LifeRatio, {{{"a"}, 0, 0}, {{"b"}, 0.5, 1}}},
+		                {"surface.color.b", ETimeAxis::LifeRatio, {{{"a"}, 0, 1}, {{"b"}, 0.5, 0}}}};
+		const auto Render = [&](double Time)
+		{
+			Preview.SetDocument(Document);
+			Preview.Seek(Time);
+			return Read();
+		};
+		const QImage NearRed = Render(0.5);
+		Plane.Tracks.front().Keys.front().Value = 0;
+		const QImage EqualDepth = Render(0.5);
+		if (NearRed.isNull() || EqualDepth.isNull())
+		{
+			return 221;
+		}
+		const QColor Foreground = NearRed.pixelColor(NearRed.rect().center());
+		const QColor Equal = EqualDepth.pixelColor(EqualDepth.rect().center());
+		if (Foreground.red() <= Foreground.blue() || Equal.blue() <= Equal.red())
+		{
+			return 222;
+		}
+
+		Plane.Tracks.clear();
+		Plane.Emission = FSingleEmission{};
+		Plane.Surface.Color = {1, 1, 1};
+		Plane.Surface.ImageId = FAssetId{"cells"};
+		Document.Assets.push_back({{"cells"}, "連番", EAssetKind::Image, "assets/cells.png"});
+		QImage Cells(8, 1, QImage::Format_RGBA8888);
+		Cells.fill(Qt::black);
+		Cells.setPixelColor(5, 0, Qt::white);
+		Preview.AddImage(*Plane.Surface.ImageId, Cells);
+		Plane.Surface.Sheet = FSpriteSheet{8, 1, 0, 8, 50, true};
+		const QImage Previous = Render(0.579999999);
+		const QImage Boundary = Render(0.58);
+		if (Previous.isNull() || Boundary.isNull() || Previous == Boundary || Render(0.580000001) != Boundary)
+		{
+			return 223;
+		}
+		Plane.Surface.Sheet->bLoop = false;
+		if (Render(0.58) != Previous)
+		{
+			return 224;
+		}
+
+		// 平面を先に描いても、複製した線を先に描いても同じ超過表示に戻る。
+		Plane.Surface.Sheet.reset();
+		Plane.Surface.ImageId.reset();
+		FEffectLayer Line = Plane;
+		Line.LayerId.Value = "line";
+		Line.Shape = FLineShape{ELineKind::Line, {{0, 0, 0}, {0.01, 0, 0}}, 0.001, {0, 1}, 100000};
+		Document.Layers.push_back(Line);
+		Render(0);
+		const QImage LinesFirst = Read();
+		std::swap(Document.Layers[0], Document.Layers[1]);
+		Render(0);
+		const QImage PlaneFirst = Read();
+		std::get<FLineShape>(Document.Layers.front().Shape).Copies = 99999;
+		const QImage WithinBudget = Render(0);
+		std::swap(Document.Layers[0], Document.Layers[1]);
+		const QImage Reversed = Render(0);
+		return !LinesFirst.isNull() && PlaneFirst == LinesFirst && !WithinBudget.isNull() &&
+		       WithinBudget != LinesFirst && !Reversed.isNull() && Reversed != LinesFirst ? 0 : 225;
+	}
 
 	// CIで実際の入力部品を操作し、単体テストでは見えない接続ミスを検出する。
 	int RunSmokeTest(QMainWindow& Window)
@@ -436,6 +527,11 @@ namespace GEE::Editor
 			}
 			Undo->trigger();
 			Seek->setValue(4700);
+			const int PreviewResult = CheckPreview(*static_cast<FComposition*>(Canvas), Read);
+			if (PreviewResult)
+			{
+				return PreviewResult;
+			}
 			NextApi->trigger();
 			return QSettings().value("PreviewApi").toString() == NextApi->objectName().mid(3) && Seek->value() == 4700 ? 0 : 51;
 		}
