@@ -865,8 +865,9 @@ namespace GEE::Editor
 			return 203;
 		}
 		Loop->setChecked(true);
+		bool bDiscarded = false;
 		bool bRejectedZero = false;
-		QTimer::singleShot(0, &Window, [&bRejectedZero]()
+		QTimer::singleShot(0, &Window, [&Window, &bRejectedZero, &bDiscarded]()
 		{
 			QDialog* Dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
 			if (!Dialog)
@@ -888,6 +889,16 @@ namespace GEE::Editor
 			Width->setText("1280");
 			Height->setText("720");
 			Title->setText("First Effect");
+			// 長尺試験の空作品も未保存なので、次の作成時には破棄を確認する。
+			QTimer::singleShot(0, &Window, [&bDiscarded]()
+			{
+				QMessageBox* Confirm = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
+				if (Confirm && Confirm->button(QMessageBox::Discard))
+				{
+					bDiscarded = true;
+					Confirm->button(QMessageBox::Discard)->click();
+				}
+			});
 			Buttons->button(QDialogButtonBox::Ok)->click();
 		});
 		New->trigger();
@@ -899,7 +910,7 @@ namespace GEE::Editor
 		{
 			return 31;
 		}
-		if (!bRejectedZero || Home->isVisible() || Rows->rowCount() || Seek->value() ||
+		if (!bDiscarded || !bRejectedZero || Home->isVisible() || Rows->rowCount() || Seek->value() ||
 		    Count->isEnabled() || Halve->isEnabled() || !Save->isEnabled() ||
 		    !Capture(Directory + "/Empty.png"))
 		{
