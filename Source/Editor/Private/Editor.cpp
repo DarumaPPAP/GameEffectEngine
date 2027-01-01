@@ -209,6 +209,8 @@ namespace GEE::Editor
 				return Strings.Text("Version");
 			case EDocumentError::UnsafeAsset:
 				return Strings.Text("Asset");
+			case EDocumentError::SaveAsAssetMismatch:
+				return Strings.Text("SaveAsAssetMismatch");
 			case EDocumentError::Conflict:
 				return Strings.Text("Conflict");
 			case EDocumentError::Verification:
@@ -232,7 +234,10 @@ namespace GEE::Editor
 			    QMessageBox::Ok, Parent);
 			Dialog.setTextFormat(Qt::PlainText);
 			Dialog.setInformativeText(QString::fromStdString(Error.Location));
-			Dialog.setDetailedText(QString::fromStdString(Error.Reason));
+			if (Error.Code != EDocumentError::SaveAsAssetMismatch)
+			{
+				Dialog.setDetailedText(QString::fromStdString(Error.Reason));
+			}
 			Dialog.exec();
 		}
 
