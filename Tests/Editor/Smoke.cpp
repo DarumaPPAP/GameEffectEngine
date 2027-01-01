@@ -1005,6 +1005,33 @@ namespace GEE::Editor
 				{
 					return 165 + I;
 				}
+				if (I == 2)
+				{
+					// 始点だけを消す場合は参照元の帯を示し、追加の履歴と選択を維持する。
+					Rows->setCurrentCell(0, 0, QItemSelectionModel::ClearAndSelect | QItemSelectionModel::Rows);
+					QAction* Remove = Window.findChild<QAction*>("Remove");
+					if (!Remove || !Remove->isEnabled())
+					{
+						return 196;
+					}
+					const QImage SelectedBeamSource = Read();
+					bool bNamedBeam = false;
+					QTimer::singleShot(0, &Window, [&bNamedBeam]()
+					{
+						if (QMessageBox* Box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget()))
+						{
+							bNamedBeam = Box->text().contains("レーザー");
+							Box->accept();
+						}
+					});
+					Remove->trigger();
+					QApplication::processEvents();
+					if (!bNamedBeam || Rows->rowCount() != 3 || Rows->currentRow() != 0 ||
+					    SelectedBeamSource.isNull() || Read() != SelectedBeamSource)
+					{
+						return 197;
+					}
+				}
 				Undo->trigger();
 				if (Rows->rowCount() || Read() != Empty)
 				{

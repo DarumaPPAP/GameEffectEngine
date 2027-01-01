@@ -96,7 +96,7 @@ namespace GEE::Core::Private
 			if (Layer.ParentLayerId && !CanResolve(*Layer.ParentLayerId))
 			{
 				return std::unexpected(
-				    FValidationError{Location + "/parent", "親が存在しません: " + Layer.ParentLayerId->Value});
+				    FValidationError{Location + "/parent", "親が存在しません: " + Layer.ParentLayerId->Value, Layer.LayerId});
 			}
 			if (const FRibbonShape* Ribbon = std::get_if<FRibbonShape>(&Layer.Shape))
 			{
@@ -106,7 +106,7 @@ namespace GEE::Core::Private
 				    (History && !CanResolve(History->TargetLayerId)))
 				{
 					return std::unexpected(
-					    FValidationError{Location + "/shape/source", "帯の参照先が存在しません"});
+					    FValidationError{Location + "/shape/source", "帯の参照先が存在しません", Layer.LayerId});
 				}
 			}
 			if (Pending[Index] == 0)
