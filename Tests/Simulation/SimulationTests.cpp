@@ -369,6 +369,9 @@ namespace GEE::Tests
 			Check(IsNear(Element.Position[1], 0.5) && IsNear(Element.RotationDegrees[2], 45) &&
 			          IsNear(Element.Scale[0], 2) && IsNear(Element.Color[1], 0.5),
 			      "Sim.Ballistic");
+			Check(At(Hit, 0.25).front().TravelDirection[1] > 0 &&
+			          Element.TravelDirection == FVector{} && At(Hit, 0.75).front().TravelDirection[1] < 0 &&
+			          At(Hit, 0.75).front().Birth.Velocity[1] == 2, "Sim.VelocityReversal");
 			Sparks.Motion.Drag = 1e-12;
 			Check(IsNear(At(Hit, 0.5).front().Position[1], 0.5), "Sim.SmallDrag");
 			Sparks.Motion.Drag = std::numeric_limits<double>::denorm_min();
@@ -383,6 +386,11 @@ namespace GEE::Tests
 			Check(At(Hit, 0.5).size() == 1 && At(Hit, 0.5).front().Position[0] == 0, "Sim.World");
 			Burst.Space = EEmissionSpace::Follow;
 			Check(IsNear(At(Hit, 0.5).front().Position[0], 0.5), "Sim.FollowHiddenParent");
+			const FSimulation Follow = FSimulation::Compile(Hit).value();
+			const FFrame MovingParent = Follow.Evaluate(0.5, 8).value();
+			Check(MovingParent.front().TravelDirection[0] > 0 && MovingParent.front().TravelDirection[1] < 0 &&
+			          Follow.Evaluate(0.8, 8) && Follow.Evaluate(0.5, 8).value() == MovingParent,
+			      "Sim.VelocityFollowSeek");
 			FEffectDocument Continuous = Hit;
 			Continuous.Layers[0].Emission = FRateEmission{2, FPointRegion{}, {1, 1}, {0, 0},
 			                                             EDirection::Up, EEmissionSpace::World};

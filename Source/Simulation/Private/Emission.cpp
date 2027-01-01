@@ -80,19 +80,27 @@ namespace GEE::Simulation
 			const std::int64_t LastCycle = (LastTime - Source.Start) / Source.Period;
 			const std::int64_t FirstCycle = bSingle ? LastCycle : (FirstTime - Source.Start) / Source.Period;
 			// World の連続発生でも、発生元から根まで変形キーがなければ全粒で同じ配置を使える。
-			bool bPerBirth = false;
-			if (bWorld && Rate)
+			const FPlaneShape* Plane = std::get_if<FPlaneShape>(&Shared[Index].Shape);
+			const bool bVelocity = Plane && Plane->Facing == EFacing::Velocity;
+			bool bAnimatedPlacement = false;
+			if ((bWorld && Rate) || (!bWorld && bVelocity))
 			{
 				for (const FSource* Node = &Source; Node; Node = Node->Parent ? &Sources[*Node->Parent] : nullptr)
 				{
 					// Compile で変形曲線を先頭に並べている。
 					if (!Node->Curves.empty() && Node->Curves.front().Target <= ETarget::Scale)
 					{
-						bPerBirth = true;
+						bAnimatedPlacement = true;
 						break;
 					}
 				}
 			}
+			const bool bPerBirth = bWorld && Rate && bAnimatedPlacement;
+			const bool bSampleDirection = bVelocity && ((!bWorld && bAnimatedPlacement) ||
+			    Source.Motion.AmplitudeMeters > 0 || std::ranges::any_of(Source.Curves, [](const FCurve& Curve)
+			    {
+				    return Curve.Target == ETarget::Offset || Curve.Target == ETarget::Progress;
+			    }));
 			FPlacement Frame{};
 			if (!bWorld || (Rate && !bPerBirth))
 			{
@@ -174,6 +182,34 @@ namespace GEE::Simulation
 					if (!Sample(Source, Frame, Time, Hash, Element))
 					{
 						return Reject("評価値が有限ではありません");
+					}
+					if (bSampleDirection && Life > 1 && Duration - Birth > 1)
+					{
+						// 曲線・親の動きも含め、同じ粒の隣接時刻から向きを求める。終端では後方差分を使う。
+						const bool bForward = Age < Life - 1 && Time < Duration - 1;
+						const std::int64_t OtherTime = Time + (bForward ? 1 : -1);
+						const std::int64_t OtherAge = OtherTime - Birth;
+						FElement Other{};
+						Other.Birth = Element.Birth;
+						Other.AgeSeconds = static_cast<double>(OtherAge) / TicksPerSecond;
+						Other.LifeRatio = static_cast<double>(OtherAge) / static_cast<double>(Life);
+						const FPlacement OtherFrame = bWorld ? Frame : Placement(Index, OtherTime);
+						if (!Sample(Source, OtherFrame, OtherTime, Hash, Other))
+						{
+							return Reject("進行方向の評価値が有限ではありません");
+						}
+						for (std::size_t Axis = 0; Axis < 3; ++Axis)
+						{
+							const double Change = Other.Position[Axis] - Element.Position[Axis];
+							Element.TravelDirection[Axis] = bForward ? Change : -Change;
+						}
+					}
+					if (bVelocity && !std::ranges::all_of(Element.TravelDirection, [](double Value)
+					    {
+						    return std::isfinite(Value);
+					    }))
+					{
+						return Reject("進行方向が表現範囲外です");
 					}
 					if (const FRibbonShape* Ribbon = std::get_if<FRibbonShape>(&Shared[Index].Shape))
 					{
