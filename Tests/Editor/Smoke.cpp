@@ -1,7 +1,9 @@
 #include "../../Source/Editor/Private/CurveEditor.h"
+#include "Simulation.h"
 #include "../../Source/Editor/Private/Localization.h"
 #include <QTextStream>
 #include <functional>
+#include <cmath>
 #include <QAction>
 #include <QComboBox>
 #include <QItemSelectionModel>
@@ -764,7 +766,7 @@ namespace GEE::Editor
 				Layer.Tracks.push_back({"surface.opacity", ETimeAxis::Seconds,
 				    {OriginalKey, FEffectKey{{"b"}, 1., 1., EInterpolationMode::Linear, {}}}});
 				const FProperty Property{"surface.opacity", "ratio", FValue{1.}, 0., 1.};
-				for (int Case = 0; Case < 3; ++Case)
+				for (int Case = 0; Case < 7; ++Case)
 				{
 					QTimer::singleShot(0, &Window, [Case]()
 					{
@@ -773,9 +775,17 @@ namespace GEE::Editor
 						{
 							Dialog->findChild<QComboBox*>("KeySelection")->setCurrentIndex(1);
 						}
-						if (Case == 2)
+						if (Case == 2 || Case == 4)
 						{
 							Dialog->findChild<QDoubleSpinBox*>("KeyValue")->setValue(.5);
+						}
+						if (Case == 6)
+						{
+							Dialog->findChild<QComboBox*>("Interpolation")->setCurrentIndex(static_cast<int>(EInterpolationMode::Hold));
+						}
+						if (Case >= 3)
+						{
+							Dialog->findChild<QDoubleSpinBox*>("KeyTime")->setValue(Case >= 5 ? .5 : 1.5);
 						}
 						Dialog->findChild<QPushButton*>("ApplyKey")->click();
 					});
@@ -786,6 +796,22 @@ namespace GEE::Editor
 						Wanted.Value = .5;
 					}
 					const FPutKey* Put = Command ? std::get_if<FPutKey>(&*Command) : nullptr;
+					if (Case >= 5)
+					{
+						if (Case == 6)
+						{
+							Check("EnteredInterpolation", Put && Put->Key.Interpolation == EInterpolationMode::Hold && !Put->Key.Handles);
+						}
+						const double ExpectedValue = Simulation::Interpolate(Layer.Tracks.front().Keys, .5);
+						Check("InterpolatedValue", Put && Put->Key.Time == .5 && std::abs(Put->Key.Value - ExpectedValue) < 1e-9);
+						continue;
+					}
+					if (Case >= 3)
+					{
+						Check(Case == 3 ? "NewKeyValue" : "EnteredValue",
+						      Put && Put->Key.Time == 1.5 && Put->Key.Value == (Case == 3 ? 1. : .5));
+						continue;
+					}
 					if (Put)
 					{
 						Log << "mode=" << static_cast<int>(Put->Key.Interpolation) << " handles="
