@@ -2282,6 +2282,26 @@ namespace GEE::Editor
 					LoadAssets();
 					Remember(Path);
 				}
+				else if (!Session->MissingAssetsAtSave().empty())
+				{
+					// 上書きでは他の素材を再読込せず、保存時に判明した欠損だけを通知する。
+					QStringList Invalid;
+					for (const FMissingAsset& Missing : Session->MissingAssetsAtSave())
+					{
+						const auto Asset = std::ranges::find(Document().Assets, Missing.AssetId, &FEffectAsset::AssetId);
+						QStringList Users;
+						for (const FLayerId& Id : Missing.Layers)
+						{
+							const auto Layer = std::ranges::find(Document().Layers, Id, &FEffectLayer::LayerId);
+							Users.append(QString::fromStdString(Layer->Name) + " [" + QString::fromStdString(Id.Value) + "]");
+						}
+						Invalid.append(QString::fromStdString(Asset->RelativePath) + "  " + Users.join(", "));
+					}
+					QMessageBox Dialog(QMessageBox::Warning, Strings.Text("Save"),
+					    Strings.Text("InvalidAssets") + "\n" + Invalid.join("\n"), QMessageBox::Ok, this);
+					Dialog.setTextFormat(Qt::PlainText);
+					Dialog.exec();
+				}
 				Refresh();
 				Status("Saved");
 				return true;

@@ -260,14 +260,24 @@ namespace GEE::Editor
 				return 182;
 			}
 			bool bWarned = false;
-			QTimer::singleShot(0, &Window, [&bWarned]()
+			const auto CheckMissingMesh = [&bWarned]()
 			{
 				if (QMessageBox* Box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget()))
 				{
 					bWarned = Box->text().contains("shard.obj") && Box->text().contains("破片");
 					Box->accept();
 				}
-			});
+			};
+			// 上書きは欠損した既存参照を維持し、素材を手動で再読込する前にも警告する。
+			QTimer::singleShot(0, &Window, CheckMissingMesh);
+			Save->trigger();
+			QApplication::processEvents();
+			if (!bWarned || Window.windowTitle().contains('*'))
+			{
+				return 195;
+			}
+			bWarned = false;
+			QTimer::singleShot(0, &Window, CheckMissingMesh);
 			Reload->click();
 			QApplication::processEvents();
 			if (!bWarned || Read() != WithoutMesh || !QFile::rename(MeshFile + ".missing", MeshFile))

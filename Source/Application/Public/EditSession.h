@@ -34,6 +34,11 @@ namespace GEE::Application
 		const std::filesystem::path& FilePath() const;
 		/** 保存先を基準にリンク・欠損を再検査し、素材読込前に参照範囲を確認する。 */
 		[[nodiscard]] std::expected<std::vector<Persistence::FMissingAsset>, Persistence::FDocumentError> InspectAssets() const;
+		/** 直近の読込または保存成功時の欠損一覧。次の読込・保存まで有効。 */
+		[[nodiscard]] std::span<const Persistence::FMissingAsset> MissingAssetsAtSave() const
+		{
+			return State.File.MissingAssets;
+		}
 		/** 検査済みの PNG を素材として登録し、選択層への割当と合わせて一度で取り消せるようにする。 */
 		[[nodiscard]] Editing::FEditResult ImportImage(Core::FEffectAsset Asset, const std::filesystem::path& Source,
 		                                              EImageSlot Slot = EImageSlot::Image);
