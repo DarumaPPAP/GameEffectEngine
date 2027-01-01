@@ -296,7 +296,7 @@ namespace GEE::Editor
 			{
 				const double T = Input / (Plot.bLife ? 100. : 1.);
 				const FEffectKey* Target = AtTime(T);
-				if (Target != Original)
+				if (Target && Target != Original)
 				{
 					const double Entered = Value.value();
 					const bool bEdited = Entered != DisplayValue;
@@ -312,6 +312,7 @@ namespace GEE::Editor
 					Value.setValue(Simulation::Interpolate(Plot.Keys, T));
 					DisplayValue = Value.value();
 				}
+				Original = Target;
 			}
 		});
 		QObject::connect(&Axis, &QComboBox::currentIndexChanged, &Dialog, Load);
