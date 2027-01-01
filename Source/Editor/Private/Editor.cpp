@@ -1,5 +1,6 @@
 #include "AssetChecks.h"
 #include "Composition.h"
+#include "DocumentValidation.h"
 #include "McpConnection.h"
 #include "LocalModel.h"
 #include "ProposalChannel.h"
@@ -2227,7 +2228,9 @@ namespace GEE::Editor
 			double LastFrameTime() const
 			{
 				const double Fps = Document().FramesPerSecond;
-				return (std::ceil(Document().DurationSeconds * Fps) - 1.) / Fps;
+				// 秒数と fps の積の丸め誤差で終端と同じコマを含めない。
+				const double Frame = std::floor(Document().DurationSeconds * Fps);
+				return Ticks(Frame / Fps) >= Ticks(Document().DurationSeconds) ? (Frame - 1.) / Fps : Frame / Fps;
 			}
 
 			void SetTime(double Seconds)

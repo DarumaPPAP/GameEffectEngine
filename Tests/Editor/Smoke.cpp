@@ -832,10 +832,11 @@ namespace GEE::Editor
 			return 19;
 		}
 		// 1コマが目盛の最小刻みより短い場合も、往復で正確な時刻に戻る。
-		QTimer::singleShot(0, &Window, []()
+		// --work-save では 60 倍すると整数をわずかに超える長さも検査する。
+		QTimer::singleShot(0, &Window, [bSaveWork]()
 		{
 			QWidget* Dialog = QApplication::activeModalWidget();
-			Dialog->findChild<QLineEdit*>("duration")->setText("600");
+			Dialog->findChild<QLineEdit*>("duration")->setText(bSaveWork ? "512.2" : "600");
 			Dialog->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok)->click();
 		});
 		New->trigger();
@@ -860,9 +861,20 @@ namespace GEE::Editor
 		QEventLoop Wait;
 		QTimer::singleShot(150, &Wait, &QEventLoop::quit);
 		Wait.exec();
-		if (!Stamp->text().contains("599.983 s") || Playback->text() != "再生")
+		const QString LastFrame = bSaveWork ? "512.183 s" : "599.983 s";
+		if (!Stamp->text().contains(LastFrame) || Playback->text() != "再生")
 		{
 			return 203;
+		}
+		QApplication::sendEvent(Seek, &Left);
+		if (!Stamp->text().contains(bSaveWork ? "512.167 s" : "599.967 s"))
+		{
+			return 204;
+		}
+		QApplication::sendEvent(Seek, &Right);
+		if (!Stamp->text().contains(LastFrame))
+		{
+			return 205;
 		}
 		Loop->setChecked(true);
 		bool bDiscarded = false;
