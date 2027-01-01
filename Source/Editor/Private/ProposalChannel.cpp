@@ -383,7 +383,7 @@ namespace GEE::Editor
 			{
 				Code = "missingAsset";
 			}
-			else if (Error.Reason.contains("参照") || Error.Reason.contains("循環"))
+			else if (Error.Location.ends_with("/parent") || Error.Reason.contains("参照") || Error.Reason.contains("循環"))
 			{
 				Code = "invalidReference";
 			}
