@@ -705,8 +705,6 @@ namespace GEE::Editor
 				return 49;
 			}
 			Perspective->click();
-			// 最小化からの復帰サイズはデスクトップの作業領域にも依存する。
-			Window.resize(Window.width() == 1100 ? 1440 : 1100, 740);
 			Dock->setFloating(true);
 			Dock->hide();
 			QApplication::processEvents();
@@ -714,12 +712,17 @@ namespace GEE::Editor
 			Dock->show();
 			QApplication::sync();
 			QApplication::processEvents();
+			// Dock再配置後の実寸から広げ、最小寸法や復帰時の作業領域に依存しないようにする。
+			const QSize ReattachedSize = View->size();
+			Window.resize(Window.size() + QSize(160, 96));
+			QApplication::sync();
+			QApplication::processEvents();
 			const QImage Resized = Read();
 			if (Resized.isNull())
 			{
 				return 110 + View->property("RenderStatus").toInt();
 			}
-			if (Resized.size() == Before.size())
+			if (Resized.size() == Before.size() || View->size() == ReattachedSize)
 			{
 				return 50;
 			}
