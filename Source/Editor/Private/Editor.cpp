@@ -1,5 +1,6 @@
 #include "AssetChecks.h"
 #include "Composition.h"
+#include "DocumentValidation.h"
 #include "McpConnection.h"
 #include "LocalModel.h"
 #include "ProposalChannel.h"
@@ -471,6 +472,10 @@ namespace GEE::Editor
 				BuildControls();
 				BuildTimeline();
 				View->addSeparator();
+				LoopPlayback = BindText(View->addAction(QString()), "LoopPlayback");
+				LoopPlayback->setObjectName("LoopPlayback");
+				LoopPlayback->setCheckable(true);
+				LoopPlayback->setChecked(true);
 				QAction* ResetLayout = BindText(View->addAction(QString()), "ResetLayout");
 				ResetLayout->setObjectName("ResetLayout");
 				connect(ResetLayout, &QAction::triggered, this, [this]()
@@ -487,8 +492,14 @@ namespace GEE::Editor
 				Canvas->SetErrorText(Strings.Text("PreviewError"));
 				connect(&Timer, &QTimer::timeout, this, [this]()
 				{
-					const double Seconds = std::fmod(Start + static_cast<double>(Clock.elapsed()) / 1000., Document().DurationSeconds);
-					Cursor->setValue(qRound(Seconds * Cursor->maximum() / Document().DurationSeconds));
+					const double Seconds = Start + static_cast<double>(Clock.elapsed()) / 1000.;
+					if (!LoopPlayback->isChecked() && Seconds >= Document().DurationSeconds)
+					{
+						Stop();
+						SetTime(LastFrameTime());
+						return;
+					}
+					SetTime(std::fmod(Seconds, Document().DurationSeconds));
 				});
 				Pages->setCurrentIndex(0);
 			}
@@ -496,6 +507,16 @@ namespace GEE::Editor
 		protected:
 			bool eventFilter(QObject* Object, QEvent* Event) override
 			{
+				if (Session && !Timer.isActive() && !CompositionTarget && Event->type() == QEvent::KeyPress &&
+				    (Object == Cursor || Object == Rows || Object == Canvas || (Object == this && !focusWidget())))
+				{
+					const QKeyEvent* Input = static_cast<QKeyEvent*>(Event);
+					if (Input->modifiers() == Qt::NoModifier && (Input->key() == Qt::Key_Left || Input->key() == Qt::Key_Right))
+					{
+						Step(Input->key() == Qt::Key_Left ? -1 : 1);
+						return true;
+					}
+				}
 				if (Object == Canvas && Event->type() == QEvent::Wheel && Zoom)
 				{
 					const int Delta = static_cast<QWheelEvent*>(Event)->angleDelta().y();
@@ -898,7 +919,7 @@ namespace GEE::Editor
 					if (Found != Items.end() && Found->bEditable)
 					{
 						const std::optional<FCommand> Command = EditCurve(this, Strings, Layer, *Found,
-						    Attribute->currentText(), Time(), Document().DurationSeconds);
+						    Attribute->currentText(), PositionSeconds, Document().DurationSeconds);
 						if (Command)
 						{
 							ApplyCommand(*Command);
@@ -1700,7 +1721,10 @@ namespace GEE::Editor
 						ShowDocument();
 					}
 				});
-				connect(Cursor, &QSlider::valueChanged, this, [this]() { Seek(); });
+				connect(Cursor, &QSlider::valueChanged, this, [this](int Value)
+				{
+					SetTime(Document().DurationSeconds * Value / Cursor->maximum());
+				});
 				connect(Cursor, &QSlider::sliderPressed, this, &FEditor::Stop);
 			}
 
@@ -2218,26 +2242,37 @@ namespace GEE::Editor
 				Seek();
 			}
 
-			double Time() const
+			double LastFrameTime() const
 			{
-				return std::min(std::max(0., Document().DurationSeconds - 1e-9),
-				                Document().DurationSeconds * Cursor->value() / Cursor->maximum());
+				const double Fps = Document().FramesPerSecond;
+				// 秒数と fps の積の丸め誤差で終端と同じコマを含めない。
+				const double Frame = std::floor(Document().DurationSeconds * Fps);
+				return Ticks(Frame / Fps) >= Ticks(Document().DurationSeconds) ? (Frame - 1.) / Fps : Frame / Fps;
+			}
+
+			void SetTime(double Seconds)
+			{
+				// スライダーの表示分解能によってコマ送りの時刻を丸めない。
+				PositionSeconds = std::clamp(Seconds, 0., std::max(0., Document().DurationSeconds - 1e-9));
+				const QSignalBlocker Block(Cursor);
+				Cursor->setValue(qRound(PositionSeconds / Document().DurationSeconds * Cursor->maximum()));
+				Seek();
 			}
 
 			void Seek()
 			{
-				Bars->Progress = static_cast<double>(Cursor->value()) / Cursor->maximum();
+				Bars->Progress = PositionSeconds / Document().DurationSeconds;
 				Rows->viewport()->update();
-				Stamp->setText(QString("  %1 s    /    %2 s").arg(Time(), 0, 'f', 3).arg(Document().DurationSeconds));
-				Canvas->Seek(Time());
+				Stamp->setText(QString("  %1 s    /    %2 s").arg(PositionSeconds, 0, 'f', 3).arg(Document().DurationSeconds));
+				Canvas->Seek(PositionSeconds);
 			}
 
 			void Step(int Delta)
 			{
 				Stop();
-				const double Frames = Document().DurationSeconds * Document().FramesPerSecond;
-				const double Position = std::clamp((std::round(Time() * Document().FramesPerSecond) + Delta) / Frames, 0., 1.);
-				Cursor->setValue(qRound(Position * Cursor->maximum()));
+				const double Fps = Document().FramesPerSecond;
+				const double Frame = std::round(std::min(PositionSeconds, LastFrameTime()) * Fps);
+				SetTime(std::min((Frame + Delta) / Fps, LastFrameTime()));
 			}
 
 			void UpdatePlay()
@@ -2259,7 +2294,7 @@ namespace GEE::Editor
 					Stop();
 					return;
 				}
-				Start = Time();
+				Start = PositionSeconds;
 				Clock.start();
 				Timer.start(16);
 				UpdatePlay();
@@ -2494,6 +2529,7 @@ namespace GEE::Editor
 					}
 				}
 				const QSignalBlocker Block(Cursor);
+				PositionSeconds = 0.;
 				Cursor->setValue(0);
 				Refresh();
 			}
@@ -2607,6 +2643,7 @@ namespace GEE::Editor
 			std::string Request;
 			QMenu* View = nullptr;
 			QAction* Play = nullptr;
+			QAction* LoopPlayback = nullptr;
 			FComposition* Canvas = new FComposition;
 			QRadioButton* Perspective = new QRadioButton;
 			QLabel* Title = new QLabel;
@@ -2633,6 +2670,7 @@ namespace GEE::Editor
 			QTimer Timer;
 			QElapsedTimer Clock;
 			double Start = 0;
+			double PositionSeconds = 0;
 		};
 	}
 	int Run()

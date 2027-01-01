@@ -18,6 +18,8 @@
 #include <QDialogButtonBox>
 #include <QTableWidget>
 #include <QTimer>
+#include <QLabel>
+#include <QEventLoop>
 #include <QFileDialog>
 #include <QFileInfo>
 #include <QTemporaryDir>
@@ -961,8 +963,55 @@ namespace GEE::Editor
 		{
 			return 19;
 		}
+		// 1コマが目盛の最小刻みより短い場合も、往復で正確な時刻に戻る。
+		// --work-save では 60 倍すると整数をわずかに超える長さも検査する。
+		QTimer::singleShot(0, &Window, [bSaveWork]()
+		{
+			QWidget* Dialog = QApplication::activeModalWidget();
+			Dialog->findChild<QLineEdit*>("duration")->setText(bSaveWork ? "512.2" : "600");
+			Dialog->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok)->click();
+		});
+		New->trigger();
+		QLabel* Stamp = Window.findChild<QLabel*>("Time");
+		QAction* Loop = Window.findChild<QAction*>("LoopPlayback");
+		QAction* Playback = Window.findChild<QAction*>("Play");
+		QKeyEvent Right(QEvent::KeyPress, Qt::Key_Right, Qt::NoModifier);
+		QKeyEvent Left(QEvent::KeyPress, Qt::Key_Left, Qt::NoModifier);
+		QApplication::sendEvent(Seek, &Right);
+		if (!Stamp || !Stamp->text().contains("0.017 s") || !Loop || !Loop->isChecked() || !Playback)
+		{
+			return 201;
+		}
+		QApplication::sendEvent(Seek, &Left);
+		if (!Stamp->text().contains("0.000 s"))
+		{
+			return 202;
+		}
+		Loop->setChecked(false);
+		Seek->setValue(Seek->maximum());
+		Playback->trigger();
+		QEventLoop Wait;
+		QTimer::singleShot(150, &Wait, &QEventLoop::quit);
+		Wait.exec();
+		const QString LastFrame = bSaveWork ? "512.183 s" : "599.983 s";
+		if (!Stamp->text().contains(LastFrame) || Playback->text() != "再生")
+		{
+			return 203;
+		}
+		QApplication::sendEvent(Seek, &Left);
+		if (!Stamp->text().contains(bSaveWork ? "512.167 s" : "599.967 s"))
+		{
+			return 204;
+		}
+		QApplication::sendEvent(Seek, &Right);
+		if (!Stamp->text().contains(LastFrame))
+		{
+			return 205;
+		}
+		Loop->setChecked(true);
+		bool bDiscarded = false;
 		bool bRejectedZero = false;
-		QTimer::singleShot(0, &Window, [&bRejectedZero]()
+		QTimer::singleShot(0, &Window, [&Window, &bRejectedZero, &bDiscarded]()
 		{
 			QDialog* Dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
 			if (!Dialog)
@@ -984,6 +1033,16 @@ namespace GEE::Editor
 			Width->setText("1280");
 			Height->setText("720");
 			Title->setText("First Effect");
+			// 長尺試験の空作品も未保存なので、次の作成時には破棄を確認する。
+			QTimer::singleShot(0, &Window, [&bDiscarded]()
+			{
+				QMessageBox* Confirm = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
+				if (Confirm && Confirm->button(QMessageBox::Discard))
+				{
+					bDiscarded = true;
+					Confirm->button(QMessageBox::Discard)->click();
+				}
+			});
 			Buttons->button(QDialogButtonBox::Ok)->click();
 		});
 		New->trigger();
@@ -995,7 +1054,7 @@ namespace GEE::Editor
 		{
 			return 31;
 		}
-		if (!bRejectedZero || Home->isVisible() || Rows->rowCount() || Seek->value() ||
+		if (!bDiscarded || !bRejectedZero || Home->isVisible() || Rows->rowCount() || Seek->value() ||
 		    Count->isEnabled() || Halve->isEnabled() || !Save->isEnabled() ||
 		    !Capture(Directory + "/Empty.png"))
 		{
