@@ -312,6 +312,14 @@ namespace GEE::Tests
 			const FFrame Cut = At(Hit, 1.5);
 			Check(Cut.front().RibbonPoints == std::vector<FVector>{{1, 0, 0}, {3, 0, 0}, {3, 0.5, 0}},
 			      "M6.Trim");
+			Tail.Tracks.clear();
+			std::get<FRibbonPath>(Ribbon.Source).Trim = {0, 1};
+			const FSimulation FullPath = FSimulation::Compile(Hit).value();
+			FFrame Full = FullPath.Evaluate(1.5, 5).value();
+			Check(Full.front().RibbonPoints == std::vector<FVector>{{0, 0, 0}, {3, 0, 0}, {3, 1, 0}} &&
+			          !FullPath.Evaluate(1.5, 4) &&
+			          FullPath.Evaluate(1.5, 5, std::move(Full)).value() == At(Hit, 1.5),
+			      "M6.FullPathAndBudget");
 		}
 
 		void TestCurves(FEffectDocument Hit)
