@@ -39,13 +39,24 @@ namespace GEE::Simulation
 			}
 			Remaining -= Input.size();
 			double Total = 0;
+			std::size_t SegmentCount = 0;
 			for (std::size_t I = 1; I < Input.size(); ++I)
 			{
-				Total += Distance(Input[I - 1], Input[I]);
+				const double Length = Distance(Input[I - 1], Input[I]);
+				Total += Length;
+				if (Length > 0)
+				{
+					++SegmentCount;
+				}
 			}
 			if (!std::isfinite(Total))
 			{
 				return false;
+			}
+			// 部分表示では短い区間のために経路全体の領域を確保しない。
+			if (SegmentCount && OutElement.Trim[0] == 0 && OutElement.Trim[1] == 1)
+			{
+				Points.reserve(SegmentCount + 1);
 			}
 			const std::array<FVector, 3> Local = Basis(OutElement.RotationDegrees, OutElement.Scale);
 			const auto Append = [&](const FVector& Point)
@@ -89,6 +100,7 @@ namespace GEE::Simulation
 			{
 				return true;
 			}
+			Points.reserve(static_cast<std::size_t>(Segments + 1));
 			// 最も長い投影面で軸に垂直な方向を選び、同じ時刻では同じ揺れにする。
 			FVector Side{A[1] - B[1], B[0] - A[0], 0};
 			if (std::abs(B[2] - A[2]) > std::abs(Side[1]))
