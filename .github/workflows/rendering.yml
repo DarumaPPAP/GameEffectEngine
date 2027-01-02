@@ -79,8 +79,6 @@ jobs:
           key: ${{ steps.sdk.outputs.cache-primary-key }}
       - name: Stage engines
         id: stage
-        env:
-          PR_HEAD: ${{ github.event.pull_request.head.sha }}
         shell: pwsh
         run: |
           Copy-Item build/engines/*.dll build/rendering
@@ -94,7 +92,8 @@ jobs:
           foreach ($script in 'RunHardware.cmd','CollectMetrics.cmd') {
             (Get-Content validation/rendering/$script) | Set-Content build/rendering/$script -Encoding ascii
           }
-          $revision = if ($env:PR_HEAD) { $env:PR_HEAD } else { $env:GITHUB_SHA }
+          $revision = git rev-parse HEAD
+          if ($LASTEXITCODE -or $revision -cne $env:GITHUB_SHA) { throw 'Unexpected checkout revision' }
           $revision | Set-Content build/rendering/Revision.txt
           Get-ChildItem build/rendering
           $env:GEE_UNATTENDED = '1'
@@ -105,6 +104,7 @@ jobs:
             $report = Get-ChildItem -Filter Results-*.zip | Select-Object -First 1
             if (!$report) { throw 'Missing report' }
             Expand-Archive -LiteralPath $report.FullName -DestinationPath ../report
+            if ((Get-Content ../report/Revision.txt) -cne $revision) { throw 'Incorrect report revision' }
             $status = Get-Content ../report/Status.txt
             if ($status -notcontains 'measure_D3D11=4' -or $status -notcontains 'measure_D3D12=4' -or $status -notcontains 'capture=skipped') { throw 'Software gate failure' }
             $log = "metric,cpu,burst,699999999,evaluate_us,51,1,2"
