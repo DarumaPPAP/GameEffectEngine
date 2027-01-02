@@ -59,12 +59,21 @@
 namespace GEE::Editor
 {
 	// 寿命比のキーを持つプリセットに作品秒のキーを追加して、両方を含む層を動かす。
-	static bool CheckTimeline(QMainWindow& Window, QTableWidget* Rows, QSlider* Seek, QAction* Undo, QCheckBox* Lock)
+	static bool CheckTimeline(QMainWindow& Window, QTableWidget* Rows, QSlider* Seek, QAction* Undo, QCheckBox* Lock,
+	                          const std::function<bool(const QString&)>& Capture)
 	{
 		QAction* Snap = Window.findChild<QAction*>("Snap");
 		QComboBox* Attribute = Window.findChild<QComboBox*>("Attribute");
 		QPushButton* Curve = Window.findChild<QPushButton*>("Curve");
-		if (!Snap || !Attribute || !Curve)
+		QComboBox* Workspace = Window.findChild<QComboBox*>("Workspace");
+		QPushButton* Edit = Window.findChild<QPushButton*>("AnimationEdit");
+		QWidget* Chart = Window.findChild<QWidget*>("AnimationCurve");
+		QWidget* Nodes = Window.findChild<QWidget*>("NodeOverview");
+		QWidget* Canvas = Window.findChild<QWidget*>("Viewport");
+		QAction* English = Window.findChild<QAction*>("en-US");
+		QAction* Japanese = Window.findChild<QAction*>("ja-JP");
+		if (!Snap || !Attribute || !Curve || !Workspace || !Chart || !Edit || !Nodes || !Canvas || !English || !Japanese ||
+		    Workspace->currentIndex() != 0)
 		{
 			return false;
 		}
@@ -85,6 +94,12 @@ namespace GEE::Editor
 			return false;
 		}
 		Attribute->setCurrentIndex(Attribute->findData("transform.position.x"));
+		Workspace->setCurrentIndex(1);
+		QApplication::processEvents();
+		if (!Chart->isVisible() || !Rows->isColumnHidden(1) || !Edit->isEnabled() || !Canvas->isVisible())
+		{
+			return false;
+		}
 		for (double Seconds : {.25, .75})
 		{
 			QTimer::singleShot(0, &Window, [Seconds]()
@@ -93,8 +108,32 @@ namespace GEE::Editor
 				Dialog->findChild<QDoubleSpinBox*>("KeyTime")->setValue(Seconds);
 				Dialog->findChild<QPushButton*>("ApplyKey")->click();
 			});
-			Curve->click();
+			Edit->click();
 		}
+		const QString TitleBefore = Window.windowTitle();
+		const QString Directory = QApplication::applicationDirPath();
+		if (!Capture(Directory + "/WorkspaceAnimation.png"))
+		{
+			return false;
+		}
+		Workspace->setCurrentIndex(2);
+		English->trigger();
+		QApplication::processEvents();
+		if (!Nodes->isVisible() || Canvas->isVisible() || Workspace->currentText() != "Nodes" ||
+		    !Window.grab().save(Directory + "/WorkspaceNodes.png"))
+		{
+			return false;
+		}
+		Japanese->trigger();
+		Workspace->setCurrentIndex(0);
+		QApplication::processEvents();
+		if (!Canvas->isVisible() || Nodes->isVisible() || Chart->isVisible() || Rows->isColumnHidden(1) ||
+		    Rows->currentRow() != 0 || Rows->selectionModel()->selectedRows().size() != 1 ||
+		    Seek->value() != 1000 || Window.windowTitle() != TitleBefore || Attribute->currentData().toString() != "transform.position.x")
+		{
+			return false;
+		}
+		// 後段でキーを2回のUndoだけで消せることも照合する。
 		Scrub(.1);
 		if (Seek->value() != 500)
 		{
@@ -1518,7 +1557,7 @@ namespace GEE::Editor
 			{
 				return 25;
 			}
-			if (Preset == Presets.front() && !CheckTimeline(Window, Rows, Seek, Undo, Lock))
+			if (Preset == Presets.front() && !CheckTimeline(Window, Rows, Seek, Undo, Lock, Capture))
 			{
 				return 226;
 			}

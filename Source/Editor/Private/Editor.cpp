@@ -65,6 +65,7 @@
 #include <QFileInfo>
 #include <QFontDatabase>
 #include <QHBoxLayout>
+#include <QGridLayout>
 #include <QMenu>
 #include <QKeySequence>
 #include <QCoreApplication>
@@ -504,7 +505,8 @@ namespace GEE::Editor
 				Spacer->setStyleSheet("background: transparent;");
 				Spacer->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Preferred);
 				Tools->addWidget(Spacer);
-				QLabel* Workspace = BindText(new QLabel, "Standard");
+				Workspace->setSizeAdjustPolicy(QComboBox::AdjustToContents);
+				Workspace->addItems({Strings.Text("Standard"), Strings.Text("Animation"), Strings.Text("Nodes")});
 				Workspace->setObjectName("Workspace");
 				Tools->addWidget(Workspace);
 				QWidget* Center = new QWidget;
@@ -547,6 +549,7 @@ namespace GEE::Editor
 				Canvas->setMinimumSize(320, 200);
 				Pages->addWidget(BuildStart(NewAction, OpenProject, Sample));
 				Pages->addWidget(Center);
+				BuildNodes();
 				setCentralWidget(Pages);
 				ProjectActions = {SaveAction, SaveAsAction, Undo, Redo, Previous, NextFrame, Play};
 				for (QAction* Action : ProjectActions)
@@ -559,6 +562,19 @@ namespace GEE::Editor
 				BuildProject();
 				BuildControls();
 				BuildTimeline();
+				connect(Workspace, &QComboBox::currentIndexChanged, this, [this](int Index)
+				{
+					const bool bAnimation = Index == 1;
+					Pages->setCurrentIndex(Index == 2 ? 2 : 1);
+					Rows->setColumnHidden(1, bAnimation);
+					Rows->setMaximumWidth(bAnimation ? Stamp->width() + Rows->verticalScrollBar()->sizeHint().width() : QWIDGETSIZE_MAX);
+					Animation->setVisible(bAnimation);
+					if (bAnimation)
+					{
+						findChild<QDockWidget*>("Timeline")->show();
+					}
+					UpdateWorkspace();
+				});
 				View->addSeparator();
 				LoopPlayback = BindText(View->addAction(QString()), "LoopPlayback");
 				LoopPlayback->setObjectName("LoopPlayback");
@@ -568,6 +584,7 @@ namespace GEE::Editor
 				ResetLayout->setObjectName("ResetLayout");
 				connect(ResetLayout, &QAction::triggered, this, [this]()
 				{
+					Workspace->setCurrentIndex(0);
 					restoreState(DefaultLayout);
 				});
 				for (QDockWidget* Dock : ProjectDocks)
@@ -736,6 +753,9 @@ namespace GEE::Editor
 					return;
 				}
 				Strings.Select(*PendingLanguage);
+				Workspace->setItemText(0, Strings.Text("Standard"));
+				Workspace->setItemText(1, Strings.Text("Animation"));
+				Workspace->setItemText(2, Strings.Text("Nodes"));
 				UpdateApiLabel();
 				PendingLanguage.reset();
 				for (const FCaption& Entry : Captions)
@@ -1056,12 +1076,16 @@ namespace GEE::Editor
 				Tools->addWidget(BindText(Curve, "Curve"));
 				Tools->addWidget(Nodes);
 				Form->addRow(Tools);
-				connect(Nodes, &QPushButton::clicked, this, &FEditor::ShowNodes);
+				connect(Nodes, &QPushButton::clicked, this, [this]()
+				{
+					Workspace->setCurrentIndex(Workspace->currentIndex() == 2 ? 0 : 2);
+				});
 				connect(Attribute, &QComboBox::currentIndexChanged, this, [this](int Index)
 				{
 					if (Index >= 0)
 					{
 						Curve->setEnabled(Attribute->itemData(Index, Qt::UserRole + 1).toBool());
+						UpdateWorkspace();
 					}
 				});
 				connect(Curve, &QPushButton::clicked, this, [this]()
@@ -1254,6 +1278,7 @@ namespace GEE::Editor
 
 			void InspectDetails(const FEffectLayer& Layer, bool bLocked)
 			{
+				const QSignalBlocker BlockAttribute(Attribute);
 				const QString Previous = Attribute->currentData().toString();
 				Attribute->clear();
 				const auto AddTrack = [&](const char* Id, const QString& Caption)
@@ -1548,10 +1573,82 @@ namespace GEE::Editor
 				}
 			}
 
-			void ShowNodes()
+			void BuildNodes()
 			{
-				Stop();
-				const FEffectLayer& Layer = *std::ranges::find(Document().Layers, Target(), &FEffectLayer::LayerId);
+				QScrollArea* Scroll = new QScrollArea;
+				Scroll->setObjectName("NodeOverview");
+				Scroll->setWidgetResizable(true);
+				Scroll->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Ignored);
+				QWidget* Body = new QWidget;
+				QGridLayout* Grid = new QGridLayout(Body);
+				NodeTitle->setTextFormat(Qt::PlainText);
+				NodeTitle->setObjectName("NodeTitle");
+				NodeTitle->setAlignment(Qt::AlignCenter);
+				NodeTitle->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+				Grid->addWidget(NodeTitle, 0, 0, 1, 3);
+				for (int Index = 0; Index < 4; ++Index)
+				{
+					QLabel* Card = new QLabel;
+					Card->setTextFormat(Qt::PlainText);
+					Card->setAlignment(Qt::AlignCenter);
+					Card->setStyleSheet("background:#171b24;border-top:3px solid #61baff;padding:10px");
+					// 時計 → 発生 → 更新 → 出力を狭い中央領域にも収める。
+					Grid->addWidget(Card, Index < 2 ? 1 : 3, Index == 0 || Index == 3 ? 0 : 2);
+					NodeCards[static_cast<std::size_t>(Index)] = Card;
+				}
+				Grid->addWidget(new QLabel("→"), 1, 1, Qt::AlignCenter);
+				Grid->addWidget(new QLabel("↓"), 2, 2, Qt::AlignCenter);
+				Grid->addWidget(new QLabel("←"), 3, 1, Qt::AlignCenter);
+				Grid->setRowStretch(1, 1);
+				Grid->setRowStretch(3, 1);
+				Scroll->setWidget(Body);
+				Pages->addWidget(Scroll);
+			}
+
+			void UpdateWorkspace()
+			{
+				if (Workspace->currentIndex() == 0)
+				{
+					return;
+				}
+				const FScope Scope = Session->Scope();
+				const bool bSingle = Scope.Selection.size() == 1;
+				if (Workspace->currentIndex() == 1)
+				{
+					AnimationEdit->setEnabled(bSingle && Curve->isEnabled());
+					Chart->setVisible(bSingle);
+					if (!bSingle)
+					{
+						AnimationTitle->setText(Strings.Text("SelectLayer"));
+						AnimationTitle->setToolTip(QString());
+						return;
+					}
+					const FEffectLayer& Layer = SelectedLayer();
+					const std::string Id = Attribute->currentData().toString().toStdString();
+					const std::vector<FProperty> Items = Properties(Layer, Scope);
+					const auto Item = std::ranges::find(Items, Id, &FProperty::Id);
+					const auto Track = std::ranges::find(Layer.Tracks, Id, &FEffectTrack::PropertyId);
+					const FEffectTrack* Data = Track == Layer.Tracks.end() ? nullptr : &*Track;
+					Chart->SetCurve(Data, std::get<double>(Item->Value), Document().DurationSeconds);
+					Chart->Seek(PositionSeconds);
+					const QString Axis = Data && Data->TimeAxis == ETimeAxis::LifeRatio ? Strings.Text("Life") : Strings.Text("Seconds");
+					AnimationTitle->setText(Attribute->currentText() + "   /   " + Axis);
+					AnimationTitle->setToolTip(AnimationTitle->text());
+					return;
+				}
+				if (!bSingle)
+				{
+					NodeTitle->setText(Strings.Text("SelectLayer"));
+					NodeTitle->setToolTip(QString());
+					for (QLabel* Card : NodeCards)
+					{
+						Card->setText("—");
+					}
+					return;
+				}
+				const FEffectLayer& Layer = SelectedLayer();
+				NodeTitle->setText(Strings.Text("Nodes") + " · " + QString::fromStdString(Layer.Name));
+				NodeTitle->setToolTip(NodeTitle->text().toHtmlEscaped());
 				const FBurstEmission* Burst = std::get_if<FBurstEmission>(&Layer.Emission);
 				const FArcShape* Arc = std::get_if<FArcShape>(&Layer.Shape);
 				const FLineShape* Line = std::get_if<FLineShape>(&Layer.Shape);
@@ -1562,26 +1659,16 @@ namespace GEE::Editor
 				    Arc->Kind == EArcKind::Circle ? "Circle" : "Sector") :
 				    Line ? Strings.Text(Line->Kind == ELineKind::Line ? "Line" : "Polyline") :
 				    std::holds_alternative<FRibbonShape>(Layer.Shape) ? Strings.Text("Ribbon") : Strings.Text("Plane");
-				QDialog Dialog(this);
-				Dialog.setWindowTitle(Strings.Text("Nodes") + " · " + Name->text());
-				QHBoxLayout Layout(&Dialog);
-				const auto Node = [&](const QString& Header, const QString& Data)
+				const auto Node = [this](std::size_t Index, const QString& Header, const QString& Data)
 				{
-					QLabel* Card = new QLabel(Header + "\n\n" + Data);
-					Card->setAlignment(Qt::AlignCenter);
-					Card->setStyleSheet("background:#171b24;border-top:3px solid #61baff;padding:14px");
-					Layout.addWidget(Card);
+					NodeCards[Index]->setText(Header + "\n\n" + Data);
 				};
-				Node(Strings.Text("Clock"), QString("%1 – %2 s").arg(Layer.StartTimeSeconds).arg(Layer.EndTimeSeconds));
-				Layout.addWidget(new QLabel("→"));
-				Node(Strings.Text("Emission"), Burst ? Strings.Text("BurstInfo").arg(Burst->BurstCount)
+				Node(0, Strings.Text("Clock"), QString("%1 – %2 s").arg(Layer.StartTimeSeconds).arg(Layer.EndTimeSeconds));
+				Node(1, Strings.Text("Emission"), Burst ? Strings.Text("BurstInfo").arg(Burst->BurstCount)
 				    .arg(Burst->LifeSeconds[0]).arg(Burst->LifeSeconds[1]) :
 				    Strings.Text(std::holds_alternative<FSingleEmission>(Layer.Emission) ? "Single" : "Rate"));
-				Layout.addWidget(new QLabel("→"));
-				Node(Strings.Text("Update"), Strings.Text("TrackInfo").arg(Layer.Tracks.size()).arg(Layer.Motion.SpinDegreesPerSecond[2]));
-				Layout.addWidget(new QLabel("→"));
-				Node(Strings.Text("Output"), Shape + "\n" + Blend->currentText());
-				Dialog.exec();
+				Node(2, Strings.Text("Update"), Strings.Text("TrackInfo").arg(Layer.Tracks.size()).arg(Layer.Motion.SpinDegreesPerSecond[2]));
+				Node(3, Strings.Text("Output"), Shape + "\n" + Blend->currentText());
 			}
 
 			void MoveLayer(int Offset)
@@ -2086,7 +2173,23 @@ namespace GEE::Editor
 				Cursor->setRange(0, 10000);
 				Cursor->setObjectName("Seek");
 				Layout->addLayout(Ruler);
-				Layout->addWidget(Rows);
+				QHBoxLayout* Tracks = new QHBoxLayout;
+				Tracks->setSpacing(0);
+				Layout->addLayout(Tracks);
+				Tracks->addWidget(Rows);
+				Tracks->addWidget(Animation, 1);
+				Animation->hide();
+				QVBoxLayout* Graph = new QVBoxLayout(Animation);
+				Graph->setContentsMargins(0, 0, 0, 0);
+				QHBoxLayout* Header = new QHBoxLayout;
+				AnimationTitle->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+				Header->addWidget(AnimationTitle, 1);
+				AnimationEdit->setObjectName("AnimationEdit");
+				Header->addWidget(BindText(AnimationEdit, "Curve"));
+				connect(AnimationEdit, &QPushButton::clicked, Curve, &QPushButton::click);
+				Graph->addLayout(Header);
+				Chart->setObjectName("AnimationCurve");
+				Graph->addWidget(Chart, 1);
 				Rows->setMinimumHeight(112);
 				Rows->setMaximumHeight(185);
 				Rows->setColumnCount(2);
@@ -2291,6 +2394,7 @@ namespace GEE::Editor
 				if (bMultiple)
 				{
 					InspectMultiple(bLocked);
+					UpdateWorkspace();
 					Count->setEnabled(false);
 					UpdateProposal();
 					return;
@@ -2336,6 +2440,7 @@ namespace GEE::Editor
 					ImportMask->setEnabled(Mask->isEnabled());
 					ImportNoise->setEnabled(Noise->isEnabled());
 				}
+				UpdateWorkspace();
 				UpdateProposal();
 			}
 
@@ -2693,6 +2798,10 @@ namespace GEE::Editor
 				Rows->viewport()->update();
 				Stamp->setText(QString("  %1 s    /    %2 s").arg(PositionSeconds, 0, 'f', 3).arg(Document().DurationSeconds));
 				Canvas->Seek(PositionSeconds);
+				if (Workspace->currentIndex() == 1 && !Chart->isHidden())
+				{
+					Chart->Seek(PositionSeconds);
+				}
 			}
 
 			void Step(int Delta)
@@ -3042,6 +3151,13 @@ namespace GEE::Editor
 			QPushButton* ImportMask = new QPushButton;
 			QPushButton* ImportNoise = new QPushButton;
 			QPushButton* Import = new QPushButton;
+			QComboBox* Workspace = new QComboBox;
+			QWidget* Animation = new QWidget;
+			QLabel* AnimationTitle = new QLabel;
+			QPushButton* AnimationEdit = new QPushButton;
+			FCurveView* Chart = new FCurveView;
+			QLabel* NodeTitle = new QLabel;
+			std::array<QLabel*, 4> NodeCards{};
 			QStackedWidget* Pages = new QStackedWidget;
 			QStackedWidget* ControlPages = nullptr;
 			QMenu* Recent = nullptr;
@@ -3185,7 +3301,7 @@ int main(int Count, char** Arguments)
 		QMenu::item { padding: 6px 25px; }
 		QToolBar::separator { width: 1px; background: #444751; margin: 4px; }
 		QLabel#Brand, QLabel#ProjectName { color: #92caff; font-size: 16px; }
-		QLabel#Workspace { color: #8fc6ff; border-bottom: 2px solid #8fc6ff; padding: 5px 20px; }
+		QComboBox#Workspace { color: #8fc6ff; border-bottom: 2px solid #8fc6ff; }
 		QToolButton#Section { color: #e4e6ec; background: #32353d; padding: 1px 4px; border: none; }
 		QLabel#Time { font-family: Consolas; color: #70bcff; font-size: 15px; }
 		QLabel#Proposal { color: #93cfff; }

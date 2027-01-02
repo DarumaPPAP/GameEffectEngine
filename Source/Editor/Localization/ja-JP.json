@@ -260,5 +260,7 @@
   "SpinY": "回転 Y (°/s)",
   "AccelerationX": "加速度 X (m/s²)",
   "AccelerationY": "加速度 Y (m/s²)",
-  "AccelerationZ": "加速度 Z (m/s²)"
+  "AccelerationZ": "加速度 Z (m/s²)",
+  "Animation": "アニメーション",
+  "SelectLayer": "レイヤーを1つ選択"
 }
