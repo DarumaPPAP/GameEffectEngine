@@ -260,5 +260,7 @@
   "SpinY": "Spin Y (°/s)",
   "AccelerationX": "Acceleration X (m/s²)",
   "AccelerationY": "Acceleration Y (m/s²)",
-  "AccelerationZ": "Acceleration Z (m/s²)"
+  "AccelerationZ": "Acceleration Z (m/s²)",
+  "Animation": "Animation",
+  "SelectLayer": "Select one layer"
 }

@@ -29,76 +29,118 @@ namespace GEE::Editor
 	using namespace Core;
 	using namespace Editing;
 
+	QRectF FCurveView::Area() const
+	{
+		return QRectF(rect()).adjusted(64, 12, -16, -24);
+	}
+
+	QPointF FCurveView::Position(double Time, double Value) const
+	{
+		const QRectF R = Area();
+		return {R.left() + R.width() * Time / Duration, R.bottom() - R.height() * (Value - Low) / (High - Low)};
+	}
+
+	void FCurveView::paintEvent(QPaintEvent*)
+	{
+		QPainter Painter(this);
+		Painter.fillRect(rect(), QColor("#17191e"));
+		const QRectF R = Area();
+		if (R.isEmpty())
+		{
+			return;
+		}
+		for (int I = 0; I <= 4; ++I)
+		{
+			const double T = I / 4.;
+			const QPointF P = Position(T * Duration, std::lerp(Low, High, T));
+			Painter.setPen(QColor("#343944"));
+			Painter.drawLine(QLineF(R.left(), P.y(), R.right(), P.y()));
+			Painter.drawLine(QLineF(P.x(), R.top(), P.x(), R.bottom()));
+			Painter.setPen(QColor("#bbc5d4"));
+			Painter.drawText(QPointF(4, P.y() + 4), QString::number(std::lerp(Low, High, T), 'g', 4));
+			Painter.drawText(QPointF(P.x() - 10, R.bottom() + 17), QString::number(T * Duration * (bLife ? 100. : 1.), 'g', 4));
+		}
+		if (bHasCursor)
+		{
+			const QPointF P = Position(Cursor.x(), Cursor.y());
+			Painter.setPen(QPen(QColor("#f4aa50"), 1, Qt::DashLine));
+			Painter.drawLine(QLineF(P.x(), R.top(), P.x(), R.bottom()));
+			Painter.drawLine(QLineF(R.left(), P.y(), R.right(), P.y()));
+			Painter.drawEllipse(P, 7., 7.);
+		}
+		Painter.setRenderHint(QPainter::Antialiasing);
+		Painter.setPen(QPen(QColor("#62c6ff"), 2));
+		QPolygonF Curve;
+		for (int X = 0; X <= R.width(); ++X)
+		{
+			const double Time = Duration * X / R.width();
+			Curve.append(Position(Time, Keys.empty() ? Base : Simulation::Interpolate(Keys, Time)));
+		}
+		Painter.drawPolyline(Curve);
+		Painter.setBrush(QColor("#ffc572"));
+		for (const FEffectKey& Key : Keys)
+		{
+			Painter.drawEllipse(Position(Key.Time, Key.Value), 5., 5.);
+		}
+	}
+
+	void FCurveView::SetCurve(const FEffectTrack* Track, double BaseValue, double DurationSeconds)
+	{
+		Base = BaseValue;
+		bLife = Track && Track->TimeAxis == ETimeAxis::LifeRatio;
+		Duration = bLife ? 1. : DurationSeconds;
+		Keys.clear();
+		if (Track)
+		{
+			Keys = Track->Keys;
+			std::ranges::sort(Keys, {}, &FEffectKey::Time);
+		}
+		Low = std::min(0., Base);
+		High = std::max(1., Base);
+		for (const FEffectKey& Key : Keys)
+		{
+			Low = std::min(Low, Key.Value);
+			High = std::max(High, Key.Value);
+			if (Key.Handles)
+			{
+				for (const std::array<double, 2>& Point : *Key.Handles)
+				{
+					Low = std::min(Low, Point[1]);
+					High = std::max(High, Point[1]);
+				}
+			}
+		}
+		bHasCursor = false;
+		update();
+	}
+
+	void FCurveView::Seek(double Seconds)
+	{
+		// 粒ごとの寿命比は作品の再生位置に単一の値として対応しない。
+		if (!bLife)
+		{
+			Cursor = QPointF(Seconds, Keys.empty() ? Base : Simulation::Interpolate(Keys, Seconds));
+			bHasCursor = true;
+			update();
+		}
+	}
+
 	namespace
 	{
 		// ドラッグはダイアログ内だけで行い、確定前にセッションの値を変更しない。
-		class FPlot final : public QWidget
+		class FPlot final : public FCurveView
 		{
 		public:
-			std::vector<FEffectKey> Keys;
-			double Base = 0;
-			double Duration = 1;
-			QPointF Cursor;
-			bool bHasCursor = false;
-			bool bLife = false;
-			double Low = 0;
-			double High = 1;
+			using FCurveView::Keys;
+			using FCurveView::Duration;
+			using FCurveView::Cursor;
+			using FCurveView::bHasCursor;
+			using FCurveView::bLife;
 			std::function<void(int)> Select;
 			std::function<void(double, double)> Move;
 
 		private:
 			bool bDragging = false;
-
-			QRectF Area() const
-			{
-				return QRectF(rect()).adjusted(64, 12, -16, -24);
-			}
-
-			QPointF Position(double Time, double Value) const
-			{
-				const QRectF R = Area();
-				return {R.left() + R.width() * Time / Duration, R.bottom() - R.height() * (Value - Low) / (High - Low)};
-			}
-
-			void paintEvent(QPaintEvent*) override
-			{
-				QPainter Painter(this);
-				Painter.fillRect(rect(), QColor("#17191e"));
-				const QRectF R = Area();
-				for (int I = 0; I <= 4; ++I)
-				{
-					const double T = I / 4.;
-					const QPointF P = Position(T * Duration, std::lerp(Low, High, T));
-					Painter.setPen(QColor("#343944"));
-					Painter.drawLine(QLineF(R.left(), P.y(), R.right(), P.y()));
-					Painter.drawLine(QLineF(P.x(), R.top(), P.x(), R.bottom()));
-					Painter.setPen(QColor("#bbc5d4"));
-					Painter.drawText(QPointF(4, P.y() + 4), QString::number(std::lerp(Low, High, T), 'g', 4));
-					Painter.drawText(QPointF(P.x() - 10, R.bottom() + 17), QString::number(T * Duration * (bLife ? 100. : 1.), 'g', 4));
-				}
-				if (bHasCursor)
-				{
-					const QPointF P = Position(Cursor.x(), Cursor.y());
-					Painter.setPen(QPen(QColor("#f4aa50"), 1, Qt::DashLine));
-					Painter.drawLine(QLineF(P.x(), R.top(), P.x(), R.bottom()));
-					Painter.drawLine(QLineF(R.left(), P.y(), R.right(), P.y()));
-					Painter.drawEllipse(P, 7., 7.);
-				}
-				Painter.setRenderHint(QPainter::Antialiasing);
-				Painter.setPen(QPen(QColor("#62c6ff"), 2));
-				QPolygonF Curve;
-				for (int X = 0; X <= R.width(); ++X)
-				{
-					const double Time = Duration * X / R.width();
-					Curve.append(Position(Time, Keys.empty() ? Base : Simulation::Interpolate(Keys, Time)));
-				}
-				Painter.drawPolyline(Curve);
-				Painter.setBrush(QColor("#ffc572"));
-				for (const FEffectKey& Key : Keys)
-				{
-					Painter.drawEllipse(Position(Key.Time, Key.Value), 5., 5.);
-				}
-			}
 
 			void mousePressEvent(QMouseEvent* Event) override
 			{
@@ -157,8 +199,6 @@ namespace GEE::Editor
 		Axis.addItem(Strings.Text("Life"));
 		if (bExisting)
 		{
-			Plot.Keys = Track->Keys;
-			std::ranges::sort(Plot.Keys, {}, &FEffectKey::Time);
 			Axis.setCurrentIndex(Track->TimeAxis == ETimeAxis::LifeRatio ? 1 : 0);
 		}
 		Axis.setEnabled(!bExisting && !Property.Id.starts_with("transform."));
@@ -214,25 +254,13 @@ namespace GEE::Editor
 		};
 		QObject::connect(&Mode, &QComboBox::currentIndexChanged, &Dialog, UpdateHandles);
 		const double Base = std::get<double>(Property.Value);
-		Plot.Base = Base;
+		Plot.SetCurve(bExisting ? &*Track : nullptr, Base, DurationSeconds);
 		Plot.setFocusPolicy(Qt::StrongFocus);
 		QShortcut Delete(QKeySequence::Delete, &Plot);
 		Delete.setContext(Qt::WidgetShortcut);
 		QObject::connect(&Delete, &QShortcut::activated, &Remove, &QPushButton::click);
-		Plot.Low = std::min(0., Base);
-		Plot.High = std::max(1., Base);
 		for (const FEffectKey& Key : Plot.Keys)
 		{
-			Plot.Low = std::min(Plot.Low, Key.Value);
-			Plot.High = std::max(Plot.High, Key.Value);
-			if (Key.Handles)
-			{
-				for (const std::array<double, 2>& Point : *Key.Handles)
-				{
-					Plot.Low = std::min(Plot.Low, Point[1]);
-					Plot.High = std::max(Plot.High, Point[1]);
-				}
-			}
 			Selection.addItem(QString::number(Key.Time * (Axis.currentIndex() ? 100. : 1.), 'g', 10) +
 			                  (Axis.currentIndex() ? " %" : " s"));
 		}
