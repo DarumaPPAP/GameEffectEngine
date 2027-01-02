@@ -28,7 +28,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-      - uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830
+      - uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25
         id: sdk
         with:
           path: build/engines
@@ -72,7 +72,7 @@ jobs:
             New-Item (Split-Path $to) -ItemType Directory -Force | Out-Null
             Copy-Item -LiteralPath $file.FullName -Destination $to
           }
-      - uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830
+      - uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25
         if: steps.sdk.outputs.cache-hit != 'true'
         with:
           path: build/engines
