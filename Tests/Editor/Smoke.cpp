@@ -717,7 +717,7 @@ namespace GEE::Editor
 					const QByteArray Payload = Data->data(Format);
 					Data->setData(Format, QByteArray(Payload.size() - Id.size(), 'x') + Id);
 				}
-				const QPoint Center = Mask->rect().center();
+				const QPointF Center = Mask->rect().center();
 				QDragEnterEvent Enter(Center, Qt::CopyAction, Data.get(), Qt::LeftButton, Qt::NoModifier);
 				QApplication::sendEvent(Mask, &Enter);
 				if (!Enter.isAccepted())
