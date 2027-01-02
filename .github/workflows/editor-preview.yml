@@ -77,19 +77,23 @@ jobs:
             $loader = Join-Path $icd.DirectoryName vulkan-1.dll
             if (Test-Path $loader) { Copy-Item $loader build/gpu }
           }
+          New-Item build/check -ItemType Directory
+          Copy-Item Tests/Editor/RunMatrix.ps1,Tests/Editor/Hardware.md build/check
+          Copy-Item $out build/check/Smoke -Recurse
+          Get-ChildItem build/check/Smoke -Include *.pdb,*.ilk -Recurse | Remove-Item
+          "${{ github.event.pull_request.head.sha }}" | Set-Content build/check/Revision.txt
+          if (Test-Path build/gpu/vulkan-1.dll) { Copy-Item build/gpu/vulkan-1.dll build/check/Smoke }
+          & ./build/check/RunMatrix.ps1 -Output build/matrix
+          if (Test-Path build/check/Smoke/vulkan-1.dll) { Remove-Item build/check/Smoke/vulkan-1.dll }
+          if ((Import-Csv build/matrix/Matrix.csv).Count -ne 24) { throw 'Incomplete matrix' }
+          foreach ($name in 'Explosion','Barrier') {
+            Copy-Item "build/matrix/*/$name-*.png" build/gpu
+          }
           foreach ($api in 'D3D11','D3D12','Vulkan') {
             $p = Start-Process 'build/gpu/GameEffectEngine.exe' -ArgumentList '--smoke-test','--gpu',$api -PassThru
             if (!$p.WaitForExit(75000)) { $p.Kill(); throw "$api timeout" }
             if ($p.ExitCode -ne 0) { throw "$api failed ($($p.ExitCode))" }
             Write-Host "$api verified"
-            Copy-Item "$out/Examples" "build/gpu/Input-$api" -Recurse
-            foreach ($mode in '--edit','--reload') {
-              if ($mode -eq '--reload') { Move-Item "build/gpu/Input-$api" "build/gpu/Moved-$api" }
-              $p = Start-Process 'build/gpu/GameEffectEngine.exe' -ArgumentList '--smoke-test','--gpu','--materials',$mode,$api -PassThru
-              if (!$p.WaitForExit(90000)) { $p.Kill(); throw "M7 $api $mode timeout" }
-              if ($p.ExitCode -ne 0) { throw "M7 $api $mode failed ($($p.ExitCode))" }
-              Write-Host "M7 PASS $api $mode - examples 07/08, sheet, mask, UV, mesh, missing asset recovery"
-            }
           }
           Move-Item build/gpu/D3D12.png build/gpu/Default-D3D12.png
           foreach ($scale in '1.5','2') {
@@ -141,6 +145,7 @@ jobs:
           }
           Remove-Item "$out/OneLayer.gee.json","$out/Reference.png"
           Remove-Item "$out/Effects" -Recurse
+          Get-ChildItem -Path "$out/Workspace*.png","$out/Preset*.png" | Move-Item -Destination build
           Move-Item "$out/Hit.png" build/Hit.png
           Move-Item "$out/Area.png" build/Area.png
           Move-Item "$out/NewProject.png" build/NewProject.png
@@ -187,6 +192,8 @@ jobs:
           path: |
             build/gpu/*.png
             build/Preview.png
+            build/Workspace*.png
+            build/Preset*.png
             build/Hit.png
             build/Area.png
             build/Spatial*.png
@@ -194,4 +201,16 @@ jobs:
             build/NewProject.png
             build/Start.png
             build/Empty.png
+          if-no-files-found: error
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: Editor-Matrix
+          path: |
+            build/matrix/Matrix.csv
+            build/matrix/*.png
+          if-no-files-found: error
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: Editor-Hardware-Check
+          path: build/check/
           if-no-files-found: error

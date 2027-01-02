@@ -670,7 +670,7 @@ namespace GEE::Editor
 			Undo->trigger();
 			return Rows->rowCount() == 2 && Assets->count() == 3 && Read() == Barrier ? 0 : 187;
 		}
-		if (QApplication::arguments().contains("--gpu"))
+		if (QApplication::arguments().contains("--gpu") && !QApplication::arguments().contains("--matrix"))
 		{
 			Sample->trigger();
 			Seek->setValue(4700);
