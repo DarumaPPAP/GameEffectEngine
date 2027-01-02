@@ -488,8 +488,9 @@ namespace GEE::Editor
 		}
 		QWidget* Canvas = Window.findChild<QWidget*>("Viewport");
 		QAction* Selected = Window.findChild<QAction*>("Api" + QSettings().value("PreviewApi").toString());
+		const QString ExpectedApi = QApplication::arguments().contains("--gpu") ? QApplication::arguments().last() : QString("D3D12");
 		if (!Canvas || Window.findChild<QAction*>("ApiCPU") || !Selected || !Selected->isChecked() ||
-		    (!QApplication::arguments().contains("--gpu") && Selected->objectName() != "ApiD3D12"))
+		    Selected->objectName() != "Api" + ExpectedApi)
 		{
 			return 65;
 		}
