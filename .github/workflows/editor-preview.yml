@@ -81,15 +81,22 @@ jobs:
           Copy-Item Tests/Editor/RunMatrix.ps1,Tests/Editor/Hardware.md build/check
           Copy-Item $out build/check/Smoke -Recurse
           Get-ChildItem build/check/Smoke -Include *.pdb,*.ilk -Recurse | Remove-Item
-          "${{ github.event.pull_request.head.sha }}" | Set-Content build/check/Revision.txt
+          $revision = git rev-parse HEAD
+          if ($LASTEXITCODE -or $revision -cne $env:GITHUB_SHA) { throw 'Unexpected checkout revision' }
+          $revision | Set-Content build/check/Revision.txt
           if (Test-Path build/gpu/vulkan-1.dll) { Copy-Item build/gpu/vulkan-1.dll build/check/Smoke }
-          & ./build/check/RunMatrix.ps1 -Output build/matrix
+          $mismatch = Start-Process 'build/gpu/GameEffectEngine.exe' -ArgumentList '--smoke-test','--gpu','d3d11' -PassThru
+          if (!$mismatch.WaitForExit(75000)) { $mismatch.Kill(); throw 'API mismatch timeout' }
+          if ($mismatch.ExitCode -ne 65) { throw 'Expected API mismatch rejection' }
+          & ./build/check/RunMatrix.ps1 -Api 'd3d11','D3D12','vUlKaN' -Output build/matrix
           if (Test-Path build/check/Smoke/vulkan-1.dll) { Remove-Item build/check/Smoke/vulkan-1.dll }
-          if ((Import-Csv build/matrix/Matrix.csv).Count -ne 24) { throw 'Incomplete matrix' }
+          $rows = Import-Csv build/matrix/Matrix.csv
+          if ($rows.Count -ne 24) { throw 'Incomplete matrix' }
           foreach ($name in 'Explosion','Barrier') {
             Copy-Item "build/matrix/*/$name-*.png" build/gpu
           }
           foreach ($api in 'D3D11','D3D12','Vulkan') {
+            if (($rows | Where-Object API -CEQ $api).Count -ne 8) { throw "Incomplete $api matrix" }
             $p = Start-Process 'build/gpu/GameEffectEngine.exe' -ArgumentList '--smoke-test','--gpu',$api -PassThru
             if (!$p.WaitForExit(75000)) { $p.Kill(); throw "$api timeout" }
             if ($p.ExitCode -ne 0) { throw "$api failed ($($p.ExitCode))" }

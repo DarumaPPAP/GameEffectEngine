@@ -8,7 +8,8 @@ param(
 $ErrorActionPreference = 'Stop'
 $root = (New-Item -ItemType Directory -Path $Output).FullName
 $cases = 'Hit','Area','Spatial3','Spatial4','Spatial5','Spatial6','Explosion','Barrier'
-foreach ($backend in $Api) {
+foreach ($backend in 'D3D11','D3D12','Vulkan') {
+    if ($backend -notin $Api) { continue }
     $work = Join-Path $root $backend
     Copy-Item -LiteralPath "$PSScriptRoot/Smoke" -Destination $work -Recurse
     $exe = Join-Path $work 'GameEffectEngine.exe'
