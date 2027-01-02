@@ -1325,7 +1325,24 @@ namespace GEE::Editor
 			{
 				return 76;
 			}
-			return Actual == Expected.convertToFormat(QImage::Format_RGBA8888) ? 0 : 77;
+			if (Actual != Expected.convertToFormat(QImage::Format_RGBA8888))
+			{
+				return 77;
+			}
+			// プリセットで確定した項目も再起動後に手動で変更し、元の値と描画に戻せる。
+			QDoubleSpinBox* Acceleration = Window.findChild<QDoubleSpinBox*>("motion.acceleration.y");
+			if (!Acceleration || !Acceleration->isEnabled() || Acceleration->value() != 3.)
+			{
+				return 227;
+			}
+			Acceleration->setValue(0.);
+			const QImage Changed = Read();
+			if (Changed.isNull() || Changed == Actual || Acceleration->value() != 0. || !Undo->isEnabled())
+			{
+				return 228;
+			}
+			Undo->trigger();
+			return Acceleration->value() == 3. && Read() == Actual ? 0 : 229;
 		}
 		const QFontMetrics Font = Halve->fontMetrics();
 		if (!Font.inFont(QChar(u'火')) || !Font.inFont(QChar(u'レ')) || !Font.inFont(QChar(u'A')))
@@ -1655,6 +1672,19 @@ namespace GEE::Editor
 		if (bSaveWork)
 		{
 			Presets.first()->click();
+			QPushButton* Rise = Window.findChild<QPushButton*>("RiseMotion");
+			if (!Rise || !Rise->isEnabled())
+			{
+				return 232;
+			}
+			QTimer::singleShot(0, &Window, []()
+			{
+				if (QDialog* Dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget()))
+				{
+					Dialog->accept();
+				}
+			});
+			Rise->click();
 			Seek->setValue(500);
 			Count->setValue(64);
 			const QImage Initial = Read();
