@@ -564,7 +564,8 @@ namespace GEE::Editor
 			const QString Api = QApplication::arguments().last();
 			const QString Directory = QApplication::applicationDirPath();
 			const bool bReload = QApplication::arguments().contains("--reload");
-			const QString Root = Directory + (bReload ? "/Moved-" : "/Input-") + Api + "/";
+			const bool bCrossApi = QApplication::arguments().contains("--cross-api");
+			const QString Root = bCrossApi ? Directory + "/CrossApi/" : Directory + (bReload ? "/Moved-" : "/Input-") + Api + "/";
 			QAction* Open = Window.findChild<QAction*>("OpenProject");
 			QPushButton* Reload = Window.findChild<QPushButton*>("ReloadAssets");
 			QDoubleSpinBox* Speed = Window.findChild<QDoubleSpinBox*>("surface.sheet.fps");
@@ -602,11 +603,11 @@ namespace GEE::Editor
 			QApplication::processEvents();
 			Seek->setValue(2100);
 			const QImage Initial = Read();
-			if (Initial.isNull() || Rows->rowCount() != 3 || Speed->value() != (bReload ? 4 : 8))
+			if (Initial.isNull() || Rows->rowCount() != 3 || Speed->value() != (bReload || bCrossApi ? 4 : 8))
 			{
 				return 171;
 			}
-			if (!bReload)
+			if (!bReload && !bCrossApi)
 			{
 				Columns->setValue(3);
 				if (Columns->value() != 4)
@@ -642,6 +643,28 @@ namespace GEE::Editor
 				return 176;
 			}
 			Rows->setCurrentCell(2, 0);
+			if (bCrossApi)
+			{
+				// 別APIで煙を変更して保存し、元のAPIで値と参照を確認してから同条件の画像に戻す。
+				QComboBox* Image = Window.findChild<QComboBox*>("Image");
+				if (!Image || Image->currentData().toString() != "plume" || Mask->currentData().toString() != "fade" ||
+				    Speed->value() != 5 || Opacity->value() != (bReload ? .6 : .4))
+				{
+					return 236;
+				}
+				Opacity->setValue(bReload ? .4 : .6);
+				const QImage Edited = Read();
+				if (Edited.isNull() || Edited == Initial)
+				{
+					return 237;
+				}
+				if (bReload)
+				{
+					return CheckFrame("Explosion", Edited) ? 0 : 238;
+				}
+				Save->trigger();
+				return Window.windowTitle().contains('*') ? 239 : 0;
+			}
 			if (Opacity->value() != .4 || Speed->value() != 5 || !CheckFrame("Explosion", Read()))
 			{
 				return 177;
