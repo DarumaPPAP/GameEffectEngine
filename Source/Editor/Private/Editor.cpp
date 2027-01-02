@@ -1475,7 +1475,7 @@ namespace GEE::Editor
 					const FProperty& Item = *Found;
 					const QSignalBlocker Block(Row.Field);
 					const bool bInteger = Item.Type == EValueType::Integer;
-					Row.Field->setProperty("Unit", QString::fromLatin1(Item.Unit.data(), Item.Unit.size()));
+					Row.Field->setProperty("Unit", QString::fromUtf8(Item.Unit.data(), static_cast<qsizetype>(Item.Unit.size())));
 					Row.Field->setDecimals(bInteger ? 0 : 6);
 					Row.Field->setSingleStep(bInteger || Item.Unit == "deg" || Item.Unit == "deg/s" ? 1. : .01);
 					Row.Field->setRange(Item.Minimum.value_or(-std::numeric_limits<double>::max()),
