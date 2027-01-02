@@ -15,6 +15,7 @@
 #include <QDragEnterEvent>
 #include <QDropEvent>
 #include <QListWidget>
+#include <QLocale>
 #include <QMimeData>
 #include <QByteArray>
 #include <QUuid>
@@ -855,6 +856,7 @@ namespace GEE::Editor
 					BindText(Add, Id == "sparks" ? "Sparks" : Id == "ring" ? "Ring" : Id == "flash" ? "Flash" :
 					    Id == "sector" ? "Sector" : Id == "arcs" ? "Arcs" : Id == "plane" ? "Plane" : Id == "line" ? "Line" :
 					    Id == "sphere" ? "Sphere" : Id == "cylinder" ? "Cylinder" : Id == "cone" ? "Cone" : "Polyline");
+					BindText(Add, Id == "sparks" ? "ParticleCategory" : "ShapeCategory", "toolTip");
 					Add->setIcon(PresetIcon(Layer));
 					Add->setIconSize(QSize(24, 24));
 					PresetButtons.append(Add);
@@ -870,6 +872,7 @@ namespace GEE::Editor
 				{
 					QPushButton* Add = BindText(new QPushButton, Caption);
 					Add->setObjectName("SpatialPreset");
+					BindText(Add, "SpatialCategory", "toolTip");
 					PresetButtons.append(Add);
 					List->addWidget(Add);
 					connect(Add, &QPushButton::clicked, this, [this, Kind]()
@@ -891,6 +894,20 @@ namespace GEE::Editor
 				Example(ESpatialPreset::Projectile, "Projectile");
 				Example(ESpatialPreset::Beam, "Beam");
 				Example(ESpatialPreset::Aura, "Aura");
+				const auto Change = [&](QPushButton* Button, const char* Name, bool bMotion, std::array<double, 3> Values)
+				{
+					Button->setObjectName(Name);
+					PresetButtons.append(Button);
+					List->addWidget(Button);
+					connect(Button, &QPushButton::clicked, this, [this, Button, bMotion, Values]()
+					{
+						PreviewPreset(Button->text(), bMotion, Values);
+					});
+				};
+				Change(BindText(new QPushButton, "RiseMotion"), "RiseMotion", true, {0., 3., 0.});
+				Change(BindText(new QPushButton, "FallMotion"), "FallMotion", true, {0., -9.8, 0.});
+				Change(BindText(new QPushButton, "IcePalette"), "IcePalette", false, {.12, .65, 1.});
+				Change(BindText(new QPushButton, "EmberPalette"), "EmberPalette", false, {1., .18, .04});
 				QPushButton* MeshButton = BindText(new QPushButton, "ImportMesh");
 				MeshButton->setObjectName("ImportMesh");
 				List->addWidget(MeshButton);
@@ -941,7 +958,105 @@ namespace GEE::Editor
 			{
 				for (QPushButton* Button : PresetButtons)
 				{
-					Button->setVisible(Button->text().contains(Search->text(), Qt::CaseInsensitive));
+					Button->setVisible(Button->text().contains(Search->text(), Qt::CaseInsensitive) ||
+					                   Button->toolTip().contains(Search->text(), Qt::CaseInsensitive));
+				}
+			}
+
+			void PreviewPreset(const QString& Caption, bool bMotion, const std::array<double, 3>& Values)
+			{
+				const FScope Scope = Session->Scope();
+				if (Scope.Selection.empty())
+				{
+					Status("SelectForPreset");
+					return;
+				}
+				const std::array<const char*, 3> Acceleration{"motion.acceleration.x", "motion.acceleration.y", "motion.acceleration.z"};
+				const std::array<const char*, 3> Color{"surface.color.r", "surface.color.g", "surface.color.b"};
+				const std::array<const char*, 3> Axes{"AccelerationX", "AccelerationY", "AccelerationZ"};
+				const std::array<const char*, 3> Channels{"Red", "Green", "Blue"};
+				std::vector<FCommand> Commands;
+				QStringList Differences;
+				for (const FLayerId& Id : Scope.Selection)
+				{
+					const FEffectLayer& Layer = *std::ranges::find(Document().Layers, Id, &FEffectLayer::LayerId);
+					if (bMotion && std::holds_alternative<FRibbonShape>(Layer.Shape))
+					{
+						Status("RibbonMotion");
+						return;
+					}
+					const std::vector<FProperty> Items = Properties(Layer, Scope);
+					for (std::size_t Index = 0; Index < Values.size(); ++Index)
+					{
+						const auto Field = std::ranges::find(Items, (bMotion ? Acceleration : Color)[Index], &FProperty::Id);
+						// 同値の成分も含めて全対象の保護を先に確認する。
+						if (Field == Items.end() || !Field->bEditable || Field->bKeyed)
+						{
+							Status("ProtectedPreset");
+							return;
+						}
+						const double Before = std::get<double>(Field->Value);
+						if (Before != Values[Index])
+						{
+							Commands.emplace_back(FSet{Id, Field->Id, std::string(Field->Unit), Values[Index]});
+							const QString Label = Strings.Text((bMotion ? Axes : Channels)[Index]);
+							Differences << QString("%1 [%2]   %3   %4 → %5").arg(QString::fromStdString(Layer.Name),
+							    QString::fromStdString(Id.Value), Label, QString::number(Before, 'g', QLocale::FloatingPointShortest),
+							    QString::number(Values[Index]));
+						}
+					}
+				}
+				if (Commands.empty())
+				{
+					Status("SamePreset");
+					return;
+				}
+				Stop();
+				if (!Session->BeginDrag())
+				{
+					Status("EditError");
+					return;
+				}
+				if (!Session->UpdateDrag(Commands))
+				{
+					Session->CancelDrag();
+					Status("EditError");
+					return;
+				}
+				// ノード表示では合成結果が隠れるため、差分の確認中だけ標準表示にする。
+				const bool bFromNodes = Workspace->currentIndex() == 2;
+				if (bFromNodes)
+				{
+					Workspace->setCurrentIndex(0);
+				}
+				ShowDocument();
+				QDialog Dialog(this);
+				Dialog.setWindowTitle(Caption);
+				QVBoxLayout Layout(&Dialog);
+				QPlainTextEdit Changes;
+				Changes.setReadOnly(true);
+				Changes.setPlainText(Differences.join('\n'));
+				Layout.addWidget(&Changes);
+				QDialogButtonBox Buttons(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
+				Buttons.button(QDialogButtonBox::Ok)->setText(Strings.Text("Accept"));
+				Buttons.button(QDialogButtonBox::Cancel)->setText(Strings.Text("Cancel"));
+				Layout.addWidget(&Buttons);
+				connect(&Buttons, &QDialogButtonBox::accepted, &Dialog, &QDialog::accept);
+				connect(&Buttons, &QDialogButtonBox::rejected, &Dialog, &QDialog::reject);
+				// 合成結果を見ながら差分を確認できるよう、左パネル側に配置する。
+				Dialog.move(mapToGlobal(QPoint(0, height() / 3)));
+				if (Dialog.exec() == QDialog::Accepted)
+				{
+					Finish(Session->CommitDrag());
+				}
+				else
+				{
+					Session->CancelDrag();
+					ShowDocument();
+				}
+				if (bFromNodes)
+				{
+					Workspace->setCurrentIndex(2);
 				}
 			}
 
@@ -2149,7 +2264,7 @@ namespace GEE::Editor
 				{
 					Status("EditError");
 				}
-				if (!HasBarPreview())
+				if (!HasManualPreview())
 				{
 					SetBar(Rows->item(BarDrag->Row, 1), Document().Layers[static_cast<std::size_t>(BarDrag->Row)],
 					       Document().DurationSeconds);
@@ -2308,9 +2423,9 @@ namespace GEE::Editor
 				Refresh();
 			}
 
-			bool HasBarPreview() const
+			bool HasManualPreview() const
 			{
-				const FChanges* Drag = BarDrag ? Session->Candidate(true) : nullptr;
+				const FChanges* Drag = Session->Candidate(true);
 				return Drag && !Drag->IsEmpty();
 			}
 
@@ -2318,7 +2433,7 @@ namespace GEE::Editor
 			{
 				const FEffectDocument& Doc = Document();
 				const QString Label = QString::fromStdString(Doc.Name);
-				Title->setText("  " + Strings.Text(!HasBarPreview() && !bOriginal && Session->Candidate(false) ? "PreviewProposal" : "Composition") +
+				Title->setText("  " + Strings.Text(!HasManualPreview() && !bOriginal && Session->Candidate(false) ? "PreviewProposal" : "Composition") +
 				               "     /     " + Label);
 				Title->setToolTip(Label.toHtmlEscaped());
 				Info->setText(Label);
@@ -2753,14 +2868,14 @@ namespace GEE::Editor
 			void ShowDocument()
 			{
 				// 通信応答で再表示するときも、操作中のバーと画面は同じ仮値を使う。
-				const bool bDrag = HasBarPreview();
+				const bool bDrag = HasManualPreview();
 				UpdateLabels();
 				if (bDrag || (!bOriginal && Session->Candidate(false)))
 				{
 					const std::expected<FEffectDocument, FValidationError> Candidate = Session->Preview(bDrag);
 					if (Candidate)
 					{
-						if (bDrag)
+						if (bDrag && BarDrag)
 						{
 							SetBar(Rows->item(BarDrag->Row, 1), Candidate->Layers[static_cast<std::size_t>(BarDrag->Row)],
 							       Candidate->DurationSeconds);

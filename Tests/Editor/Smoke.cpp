@@ -16,6 +16,7 @@
 #include <QMouseEvent>
 #include <QDragEnterEvent>
 #include <QDropEvent>
+#include <QPlainTextEdit>
 #include <QListWidget>
 #include <QMimeData>
 #include <QByteArray>
@@ -346,6 +347,121 @@ namespace GEE::Editor
 		const QImage Reversed = Render(0);
 		return !LinesFirst.isNull() && PlaneFirst == LinesFirst && !WithinBudget.isNull() &&
 		       WithinBudget != LinesFirst && !Reversed.isNull() && Reversed != LinesFirst ? 0 : 225;
+	}
+
+	// 火花を選択した状態で検索、プレビュー、保護、一括確定と取消を確認する。
+	static bool CheckEditPresets(QMainWindow& Window, QSlider* Seek, QAction* Undo, QCheckBox* Lock,
+	                             QTableWidget* Rows, QPushButton* Ring)
+	{
+		QLineEdit* Search = Window.findChild<QLineEdit*>("PresetSearch");
+		QPushButton* Ice = Window.findChild<QPushButton*>("IcePalette");
+		QPushButton* Fall = Window.findChild<QPushButton*>("FallMotion");
+		QDoubleSpinBox* Red = Window.findChild<QDoubleSpinBox*>("Red");
+		QDoubleSpinBox* Acceleration = Window.findChild<QDoubleSpinBox*>("motion.acceleration.y");
+		QComboBox* Attribute = Window.findChild<QComboBox*>("Attribute");
+		QPushButton* Curve = Window.findChild<QPushButton*>("Curve");
+		if (!Search || !Ice || !Fall || !Red || !Acceleration || !Attribute || !Curve)
+		{
+			return false;
+		}
+		Search->setText("配色");
+		if (Ice->isHidden() || !Fall->isHidden())
+		{
+			return false;
+		}
+		Window.findChild<QAction*>("en-US")->trigger();
+		Search->setText("ice");
+		if (Ice->isHidden() || !Fall->isHidden())
+		{
+			return false;
+		}
+		Search->clear();
+		Window.findChild<QAction*>("ja-JP")->trigger();
+		Seek->setValue(500);
+		const auto TryPreset = [](QPushButton* Button, bool bApply)
+		{
+			bool bShown = false;
+			QObject Lifetime;
+			QTimer::singleShot(0, &Lifetime, [&]()
+			{
+				QDialog* Dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+				if (Dialog)
+				{
+					QPlainTextEdit* Changes = Dialog->findChild<QPlainTextEdit*>();
+					bShown = Changes && Changes->toPlainText().contains("→");
+					if (bApply)
+					{
+						bShown = bShown && Dialog->grab().save(QApplication::applicationDirPath() + "/PresetChanges.png");
+						Dialog->accept();
+					}
+					else
+					{
+						Dialog->reject();
+					}
+				}
+			});
+			Button->click();
+			return bShown;
+		};
+		QComboBox* Workspace = Window.findChild<QComboBox*>("Workspace");
+		if (!Workspace)
+		{
+			return false;
+		}
+		Workspace->setCurrentIndex(2);
+		if (!TryPreset(Ice, false) || Workspace->currentIndex() != 2 || Red->value() != 1.)
+		{
+			return false;
+		}
+		Workspace->setCurrentIndex(0);
+		if (!TryPreset(Ice, true) || Red->value() != .12)
+		{
+			return false;
+		}
+		Undo->trigger();
+		if (Red->value() != 1. || !TryPreset(Fall, true) || Acceleration->value() != -9.8)
+		{
+			return false;
+		}
+		Undo->trigger();
+		Lock->click();
+		const bool bLocked = Lock->isChecked() && !TryPreset(Ice, false);
+		Lock->click();
+		Attribute->setCurrentIndex(Attribute->findData("surface.color.b"));
+		QTimer::singleShot(0, &Window, []()
+		{
+			QWidget* Dialog = QApplication::activeModalWidget();
+			Dialog->findChild<QPushButton*>("ApplyKey")->click();
+		});
+		Curve->click();
+		Ring->click();
+		Rows->selectionModel()->select(Rows->model()->index(1, 0),
+		    QItemSelectionModel::Select | QItemSelectionModel::Rows);
+		QLineEdit* Common = Window.findChild<QLineEdit*>("common.surface.color.r");
+		if (!Common || Rows->selectionModel()->selectedRows().size() != 2 ||
+		    TryPreset(Ice, false) || Common->text() != "1")
+		{
+			return false;
+		}
+		Undo->trigger();
+		Undo->trigger();
+		Rows->setCurrentCell(0, 0, QItemSelectionModel::ClearAndSelect | QItemSelectionModel::Rows);
+		Ring->click();
+		Rows->selectionModel()->select(Rows->model()->index(1, 0),
+		    QItemSelectionModel::Select | QItemSelectionModel::Rows);
+		if (!TryPreset(Ice, true) || Common->text() != "0.12")
+		{
+			return false;
+		}
+		Undo->trigger();
+		if (Common->text() != "1")
+		{
+			return false;
+		}
+		Undo->trigger();
+		Rows->setCurrentCell(0, 0, QItemSelectionModel::ClearAndSelect | QItemSelectionModel::Rows);
+		Seek->setValue(0);
+		return bLocked && Rows->rowCount() == 1 && Acceleration->value() == 0.;
 	}
 
 	// CIで実際の入力部品を操作し、単体テストでは見えない接続ミスを検出する。
@@ -1556,6 +1672,10 @@ namespace GEE::Editor
 			if (Rows->rowCount() != 1)
 			{
 				return 25;
+			}
+			if (Preset == Presets.front() && !CheckEditPresets(Window, Seek, Undo, Lock, Rows, Presets[1]))
+			{
+				return 235;
 			}
 			if (Preset == Presets.front() && !CheckTimeline(Window, Rows, Seek, Undo, Lock, Capture))
 			{
